@@ -25,6 +25,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from assistant.core.models import Audio, CallState, Event, Reply
 from assistant.core.voice_session import VoiceSession, VoiceState
 from assistant.services.asr.base import AsrError
+from assistant.services.asr.cloudru_streaming import CloudRuStreamSession
 from assistant.templates.phrases import say
 
 from ..dependencies import Container
@@ -78,6 +79,7 @@ class VoiceConnection:
         self._dialog_tasks: set[asyncio.Task[Any]] = set()
         self._turn_task: asyncio.Task[Any] | None = None
         self._pre_asr_task: asyncio.Task[Any] | None = None
+        self._asr_stream: CloudRuStreamSession | None = None
         self.closed = False
         # сессию удаляем только когда звонок завершён по существу, а не когда
         # просто оборвался транспорт: иначе переподключение теряет диалог
@@ -266,10 +268,16 @@ class VoiceConnection:
         *,
         asr_ms: int | None = None,
         emit_asr: bool = False,
+        pcm_override: bytes | None = None,
+        stream: CloudRuStreamSession | None = None,
     ) -> None:
         """Реплика клиента: аудио из буфера (или готовый текст) → ответ бота."""
-        pcm = b"" if text is not None else self.session.take_audio()
+        pcm = b"" if text is not None else (
+            pcm_override if pcm_override is not None else self.session.take_audio()
+        )
         if text is None and len(pcm) < MIN_UTTERANCE_BYTES:
+            if stream is not None:
+                stream.cancel()
             await self.send({
                 "t": "error",
                 "code": "empty_utterance",
@@ -290,7 +298,7 @@ class VoiceConnection:
         if heard is None:
             asr_started = time.perf_counter()
             try:
-                heard = await self.container.asr.transcribe(Audio(data=pcm, mime="audio/pcm"))
+                heard = await self._recognize(pcm, stream)
             except asyncio.CancelledError:
                 raise
             except AsrError as error:
@@ -363,7 +371,29 @@ class VoiceConnection:
             return
         await self.send_state(VoiceState.listening)
 
-    async def _precheck_concurrent_utterance(self, pcm: bytes) -> None:
+    async def _recognize(self, pcm: bytes, stream: CloudRuStreamSession | None) -> str:
+        if stream is not None:
+            try:
+                started = time.perf_counter()
+                text = await stream.finish()
+                log.info("ws ASR source=giga_stream final_wait_ms=%d",
+                         int((time.perf_counter() - started) * 1000))
+                if self.container.settings.asr_itn and text:
+                    from assistant.nlu.itn import numbers_to_digits
+                    text = numbers_to_digits(text)
+                return text
+            except asyncio.CancelledError:
+                raise
+            except AsrError:
+                raise
+            except Exception as exc:
+                raise AsrError("Cloud.ru ASR: потоковое распознавание недоступно") from exc
+        if self.container.settings.cloudru_streaming_asr:
+            raise AsrError("Cloud.ru ASR: поток не был создан, повторите фразу")
+        log.info("ws ASR source=non_streaming")
+        return await self.container.asr.transcribe(Audio(data=pcm, mime="audio/pcm"))
+
+    async def _precheck_concurrent_utterance(self, pcm: bytes, stream: CloudRuStreamSession | None = None) -> None:
         """Распознаёт вдогонку пришедший звук ДО отмены текущего хода LLM.
 
         Если это кашель, вздох или шум (ASR вернул пустую строку) — активный ход
@@ -371,14 +401,18 @@ class VoiceConnection:
         действительно произнёс поправку — отменяем устаревший ход без повторного ASR.
         """
         if len(pcm) < MIN_UTTERANCE_BYTES:
+            if stream is not None:
+                stream.cancel()
             return
         asr_started = time.perf_counter()
         try:
-            heard = await self.container.asr.transcribe(Audio(data=pcm, mime="audio/pcm"))
+            heard = await self._recognize(pcm, stream)
         except asyncio.CancelledError:
             raise
         except AsrError as error:
             log.warning("ws concurrent asr failed for %s: %s", self.session.call_id, error)
+            if self.container.settings.cloudru_streaming_asr:
+                await self.send({"t": "error", "code": "asr", "detail": str(error)})
             return
         asr_ms = int((time.perf_counter() - asr_started) * 1000)
         self.container.journal(self.session.call_id, "user_asr", text=heard or "",
@@ -399,6 +433,29 @@ class VoiceConnection:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return task
+
+    def _drop_asr_stream(self) -> None:
+        if self._asr_stream is not None:
+            self._asr_stream.cancel()
+            self._asr_stream = None
+
+    def _start_asr_stream(self) -> None:
+        self._drop_asr_stream()
+        settings = self.container.settings
+        if not settings.cloudru_streaming_asr or settings.asr_adapter != "cloudru":
+            return
+        if settings.asr_sample_rate != 16000:
+            log.warning("ws streaming ASR requires 16000 Hz")
+            return
+        try:
+            self._asr_stream = CloudRuStreamSession(
+                base=settings.fm_base_url,
+                key=settings.fm_api_key,
+                model=settings.cloudru_streaming_asr_model,
+                timeout=settings.speech_timeout or 10.0,
+            )
+        except AsrError:
+            log.warning("ws streaming ASR unavailable")
 
     def _cancel_pre_asr(self) -> None:
         if self._pre_asr_task and not self._pre_asr_task.done():
@@ -433,6 +490,7 @@ class VoiceConnection:
             generation = self.session.barge()
             self._cancel_turn()
             self.session.drop_audio()
+            self._drop_asr_stream()
             ack: dict[str, Any] = {
                 "t": "barge_ack",
                 "turn": self.session.turn,
@@ -447,6 +505,10 @@ class VoiceConnection:
                 self.container.journal(self.session.call_id, "abort", turn=self.session.turn)
                 self._cancel_pre_asr()
             self.session.drop_audio()
+            if kind == "speech_start":
+                self._start_asr_stream()
+            else:
+                self._drop_asr_stream()
             return True
         if kind == "config":
             if "audio" in event:
@@ -459,14 +521,23 @@ class VoiceConnection:
             await self.send({"t": "pong"})
             return True
         if kind == "utterance_end":
+            stream, self._asr_stream = self._asr_stream, None
             if self._turn_task and not self._turn_task.done():
                 pcm = self.session.take_audio()
                 self._cancel_pre_asr()
-                self._pre_asr_task = self.spawn(self._precheck_concurrent_utterance(pcm))
+                self._pre_asr_task = self.spawn(self._precheck_concurrent_utterance(pcm, stream))
+                if stream is not None:
+                    self._pre_asr_task.add_done_callback(lambda _: stream.cancel())
+            elif stream is not None:
+                pcm = self.session.take_audio()
+                self.start_turn(self.handle_utterance(pcm_override=pcm, stream=stream))
+                if self._turn_task is not None:
+                    self._turn_task.add_done_callback(lambda _: stream.cancel())
             else:
                 self.start_turn(self.handle_utterance())
             return True
         if kind == "text":
+            self._drop_asr_stream()
             self._cancel_pre_asr()
             self.session.drop_audio()
             value = str(event.get("text", "")).strip()
@@ -483,6 +554,7 @@ class VoiceConnection:
 
     async def close(self) -> None:
         self.closed = True
+        self._drop_asr_stream()
         for task in list(self._tasks):
             task.cancel()
         if self._tasks:
@@ -554,8 +626,12 @@ async def voice_call(ws: WebSocket) -> None:
             if message.get("type") == "websocket.disconnect":
                 break
             if (payload := message.get("bytes")) is not None:
+                before = session.pending_bytes
                 if not session.append(payload):
                     log.debug("ws call %s: utterance truncated", call_id)
+                accepted = session.pending_bytes - before
+                if connection._asr_stream is not None and accepted > 0:
+                    connection._asr_stream.feed(payload[:accepted])
                 continue
             raw = message.get("text")
             if raw is None:

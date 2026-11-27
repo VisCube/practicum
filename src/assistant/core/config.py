@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     call_log_backup_interval_sec: int = 86400
     session_ttl_sec: float = 1800   # брошенный звонок выметается из памяти через 30 мин
 
-    # Речь (локальные модели ASR)
+    # Входное аудио и локальные модели ASR
     asr_sample_rate: int = 16000    # lpcm на входе
     vosk_model_path: str = "models/vosk-model-small-ru-0.22"
     tone_model_dir: str = "models/t-one"
@@ -77,7 +77,9 @@ class Settings(BaseSettings):
     cloudru_tts_model: str = "GigaChat/SaluteSpeech"
     cloudru_tts_voice: str = "Bab-Freespeech"
     cloudru_tts_language: str = "auto"
-    stt_model: str = "openai/whisper-large-v3"
+    stt_model: str = "openai/whisper-large-v3"  # непотоковый ASR и конфигурация автора
+    cloudru_streaming_asr: bool = False  # GigaASR вместо непотокового ASR
+    cloudru_streaming_asr_model: str = "GigaChat/GigaASR"
     rag_key_id: str = ""
     rag_key_secret: str = ""
     rag_base_url: str = ""

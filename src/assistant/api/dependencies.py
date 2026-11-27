@@ -482,6 +482,20 @@ def _build_asr(
     *,
     executor: Executor | None = None,
 ) -> SpeechRecognizer:
+    if settings.cloudru_streaming_asr:
+        if settings.asr_adapter != "cloudru":
+            raise ValueError("CLOUDRU_STREAMING_ASR требует ASR_ADAPTER=cloudru")
+        if settings.asr_sample_rate != 16000:
+            raise ValueError("CLOUDRU_STREAMING_ASR требует ASR_SAMPLE_RATE=16000")
+        from assistant.services.asr.cloudru_streaming import CloudRuStreamingAsr
+
+        return CloudRuStreamingAsr(
+            base=settings.fm_base_url,
+            key=settings.fm_api_key,
+            model=settings.cloudru_streaming_asr_model,
+            timeout=settings.speech_timeout or 10.0,
+            use_itn=settings.asr_itn,
+        )
     if settings.asr_adapter == "vosk":
         from assistant.services.asr.vosk import VoskAsr
 

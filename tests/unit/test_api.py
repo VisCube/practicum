@@ -152,3 +152,30 @@ def test_debug_say_returns_heard():
             json={"call_id": call_id, "phone": KNOWN, "text": "нет воды"},
         ).json()
         assert response["heard"] == "нет воды" and response["state"] == "confirm"
+
+def test_asr_probe_uses_streaming_model_when_selected(monkeypatch):
+    from assistant.services.asr.base import AsrError
+    from assistant.services.asr.cloudru import CloudRuAsr
+    from assistant.services.asr.cloudru_streaming import CloudRuStreamSession
+
+    calls = []
+
+    def feed(self, pcm):
+        calls.append((self.model, pcm))
+
+    async def finish(self):
+        raise AsrError("поток недоступен")
+
+    async def whisper(self, audio):
+        raise AssertionError("Не должен вызываться Whisper")
+
+    monkeypatch.setattr(CloudRuStreamSession, "feed", feed)
+    monkeypatch.setattr(CloudRuStreamSession, "finish", finish)
+    monkeypatch.setattr(CloudRuAsr, "transcribe", whisper)
+    with _client(asr_adapter="cloudru", fm_api_key="test", cloudru_streaming_asr=True,
+                 cloudru_streaming_asr_model="test/stream") as client:
+        response = client.post("/debug/asr", content=b"\x00" * 3200,
+                               headers={"Content-Type": "audio/pcm"})
+        assert response.status_code == 502
+        assert ("test/stream", b"\x00" * 3200) in calls
+        assert all(model == "test/stream" for model, _ in calls)

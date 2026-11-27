@@ -294,3 +294,111 @@ def test_ws_stop_deletes_session() -> None:
             _drain_greeting(ws)
             ws.send_text(json.dumps({"t": "stop"}))
         assert _container(client).orchestrator.store.get(call_id) is None
+
+
+def test_streamed_utterance_receives_audio_and_final(monkeypatch: Any) -> None:
+    class Stream:
+        def __init__(self) -> None:
+            self.frames: list[bytes] = []
+            self.cancelled = False
+
+        def feed(self, pcm: bytes) -> None:
+            self.frames.append(pcm)
+
+        async def finish(self) -> str:
+            return "проверка"
+
+        def cancel(self) -> None:
+            self.cancelled = True
+
+    created: list[Stream] = []
+
+    def start_stream(connection: VoiceConnection) -> None:
+        stream = Stream()
+        created.append(stream)
+        connection._asr_stream = stream
+
+    monkeypatch.setattr(VoiceConnection, "_start_asr_stream", start_stream)
+    with _client() as client, client.websocket_connect("/ws/call") as ws:
+        _start(ws)
+        _drain_greeting(ws)
+        ws.send_text(json.dumps({"t": "speech_start"}))
+        ws.send_bytes(PCM_100MS)
+        ws.send_text(json.dumps({"t": "utterance_end"}))
+        while True:
+            message = _recv(ws)
+            if message["t"] == "asr":
+                assert message["text"] == "проверка"
+                break
+        assert created[0].frames == [PCM_100MS]
+
+
+def test_streamed_abort_cancels_stream(monkeypatch: Any) -> None:
+    class Stream:
+        def __init__(self) -> None:
+            self.cancelled = False
+
+        def feed(self, pcm: bytes) -> None:
+            pass
+
+        def cancel(self) -> None:
+            self.cancelled = True
+
+    created: list[Stream] = []
+
+    def start_stream(connection: VoiceConnection) -> None:
+        stream = Stream()
+        created.append(stream)
+        connection._asr_stream = stream
+
+    monkeypatch.setattr(VoiceConnection, "_start_asr_stream", start_stream)
+    with _client() as client, client.websocket_connect("/ws/call") as ws:
+        _start(ws)
+        _drain_greeting(ws)
+        ws.send_text(json.dumps({"t": "speech_start"}))
+        ws.send_bytes(PCM_100MS)
+        ws.send_text(json.dumps({"t": "abort"}))
+        ws.send_text(json.dumps({"t": "ping"}))
+        while _recv(ws)["t"] != "pong":
+            pass
+        assert created[0].cancelled
+
+
+def test_streaming_failure_reports_error_without_using_classic_asr(monkeypatch: Any) -> None:
+    from assistant.services.asr.base import AsrError
+    from assistant.services.asr.cloudru import CloudRuAsr
+
+    calls: list[str] = []
+
+    class FailedStream:
+        def feed(self, pcm: bytes) -> None:
+            pass
+
+        async def finish(self) -> str:
+            raise AsrError("поток недоступен")
+
+        def cancel(self) -> None:
+            pass
+
+    async def classic(self: CloudRuAsr, audio: Any) -> str:
+        calls.append("unexpected")
+        return "не должно быть вызвано"
+
+    monkeypatch.setattr(CloudRuAsr, "transcribe", classic)
+    monkeypatch.setattr(VoiceConnection, "_start_asr_stream",
+                        lambda conn: setattr(conn, "_asr_stream", FailedStream()))
+    with (
+        _client(asr_adapter="cloudru", fm_api_key="test", cloudru_streaming_asr=True) as client,
+        client.websocket_connect("/ws/call") as ws,
+    ):
+        _start(ws)
+        _drain_greeting(ws)
+        ws.send_text(json.dumps({"t": "speech_start"}))
+        ws.send_bytes(PCM_100MS)
+        ws.send_text(json.dumps({"t": "utterance_end"}))
+        while True:
+            message = _recv(ws)
+            if message["t"] == "error":
+                assert message["code"] == "asr"
+                break
+        assert calls == []
