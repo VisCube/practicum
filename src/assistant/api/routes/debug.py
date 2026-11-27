@@ -167,11 +167,22 @@ async def config(container: ContainerDep) -> DebugConfig:
         if settings.dialog_adapter == "cloudru"
         else (settings.llm_adapter if container.orchestrator.llm else "fake")
     )
+    asr_name = "fake" if isinstance(container.asr, FakeAsr) else settings.asr_adapter
+    tts_name = "fake" if isinstance(container.tts, FakeTts) else settings.tts_adapter
+    asr_model = None
+    if asr_name == "cloudru":
+        asr_model = (
+            settings.cloudru_streaming_asr_model
+            if settings.cloudru_streaming_asr else settings.stt_model
+        )
     return DebugConfig(
         dialog=settings.dialog_adapter,
-        asr="fake" if isinstance(container.asr, FakeAsr) else settings.asr_adapter,
-        tts="fake" if isinstance(container.tts, FakeTts) else settings.tts_adapter,
+        asr=asr_name,
+        tts=tts_name,
         llm=llm_name,
+        llm_model=settings.llm_model if llm_name != "fake" else None,
+        asr_model=asr_model,
+        tts_model=settings.cloudru_tts_model if tts_name == "cloudru" else None,
         crm=settings.crm_adapter,
         demo_phones=container.demo_phones,
         tts_speakers=speakers,

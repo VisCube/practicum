@@ -992,7 +992,7 @@
       asrHistory: $('#asrHistory'),
     };
 
-    const UI_BUILD = 'barge-50-crm-card-test';
+    const UI_BUILD = 'barge-50-reply-llm';
     console.info('[ui] страница загружена, клиент ' + UI_BUILD);
     // Только уровень логирования — граф и обработка звука не изменяются.
     ui.audioDebugToggle.checked = localStorage.getItem('audioDebug') === 'true';
@@ -1516,9 +1516,10 @@
       const p = pipe || app.cfg || {};
       return [
         p.dialog ? 'dialog: ' + p.dialog : null,
-        p.llm_model ? 'model: ' + p.llm_model : null,
-        p.asr ? 'asr: ' + p.asr : null,
-        p.tts ? 'tts: ' + p.tts + (app.ttsSpeaker ? ' (' + app.ttsSpeaker + ')' : '') : null,
+        p.llm_model ? 'llm (настроено): ' + p.llm_model : null,
+        p.asr ? 'asr: ' + p.asr + (p.asr_model ? ' · ' + p.asr_model : '') : null,
+        p.tts ? 'tts: ' + p.tts + (p.tts_model ? ' · ' + p.tts_model : '')
+          + (app.ttsSpeaker ? ' (' + app.ttsSpeaker + ')' : '') : null,
         p.crm ? 'crm: ' + p.crm : null,
       ].filter(Boolean).join(' · ');
     }
@@ -1839,12 +1840,15 @@
         const el = $('#cfg-' + key);
         if (el) el.textContent = app.cfg[key] || '—';
       });
+      if ($('#cfg-asr') && app.cfg.asr_model) $('#cfg-asr').textContent += ' · ' + app.cfg.asr_model;
+      if ($('#cfg-tts') && app.cfg.tts_model) $('#cfg-tts').textContent += ' · ' + app.cfg.tts_model;
+      if ($('#cfg-llm') && app.cfg.llm_model) $('#cfg-llm').textContent += ' · ' + app.cfg.llm_model;
       if (ui.cfgUiBuild) ui.cfgUiBuild.textContent = app.cfg.ui_build || '—';
       console.info('[ui] клиент ' + UI_BUILD + ', сборка ' + (app.cfg.ui_build || '?')
         + ' | tts:', app.cfg.tts, '| asr:', app.cfg.asr);
       warmServer();
       if (ui.cfgLlmWrap) {
-        ui.cfgLlmWrap.hidden = app.cfg.dialog === 'cloudru';
+        ui.cfgLlmWrap.hidden = false;
       }
 
       const demoPhones = app.cfg.demo_phones || [];
@@ -2909,7 +2913,8 @@
           break;
         case 'asr':
           if (message.text) {
-            addBubble('user', message.text, 'распознано: ' + (app.cfg.asr || 'asr'));
+            addBubble('user', message.text, 'распознано: '
+              + (app.cfg.asr_model || app.cfg.asr || 'asr'));
             if (!app.ending && !app.speaking) {
               app.statusError = false;
               showStatus('Формирую ответ…');
@@ -3192,12 +3197,16 @@
     }
 
     function describeVoicing(reply) {
-      if (!app.voiceOut) return 'озвучка выключена';
-      if (reply.audio_b64) {
-        return 'озвучено: ' + (app.cfg.tts || 'tts') + (app.ttsSpeaker ? ' · ' + app.ttsSpeaker : '');
-      }
-      if (canBrowserSpeak()) return 'озвучено: браузер';
-      return 'без озвучки';
+      const model = app.cfg.llm_model || '';
+      const modelLabel = model ? 'LLM: ' + model.split('/').pop() : '';
+      let voicing;
+      if (!app.voiceOut) voicing = 'озвучка выключена';
+      else if (reply.audio_b64) {
+        voicing = 'озвучено: ' + (app.cfg.tts_model || app.cfg.tts || 'tts')
+          + (app.ttsSpeaker ? ' · ' + app.ttsSpeaker : '');
+      } else if (canBrowserSpeak()) voicing = 'озвучено: браузер';
+      else voicing = 'без озвучки';
+      return [modelLabel, voicing].filter(Boolean).join(' · ');
     }
 
     function logTimings(timings, label) {

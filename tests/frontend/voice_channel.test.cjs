@@ -577,3 +577,32 @@ test('voice interruption retains 150ms fallback without Cloud.ru WAV', () => {
   context.fadeInterruptionAtPause(150);
   assert.deepEqual(fades, [150]);
 });
+
+test('pipeline displays configured speech and language models', () => {
+  const context = vm.createContext({ app: { cfg: {}, ttsSpeaker: 'voice' } });
+  vm.runInContext(section('    function formatPipelineLine(', '    function addCallStartPending('), context);
+  const line = context.formatPipelineLine({
+    dialog: 'cloudru', llm_model: 'example/llm', asr: 'cloudru',
+    asr_model: 'example/asr', tts: 'cloudru', tts_model: 'example/tts', crm: 'off',
+  });
+  assert.match(line, /llm \(настроено\): example\/llm/);
+  assert.match(line, /example\/asr/);
+  assert.match(line, /example\/tts \(voice\)/);
+  assert.doesNotMatch(line, /резерв/);
+});
+
+
+test('bot message metadata shows the configured LLM without a header', () => {
+  const context = vm.createContext({
+    app: { cfg: { llm_model: 'openai/gpt-oss-120b', tts_model: 'GigaChat/SaluteSpeech' },
+           ttsSpeaker: 'Bab-Freespeech', voiceOut: true },
+    canBrowserSpeak: () => false,
+  });
+  vm.runInContext(section('    function describeVoicing(', '    function logTimings('), context);
+  assert.equal(context.describeVoicing({ audio_b64: 'data' }),
+    'LLM: gpt-oss-120b · озвучено: GigaChat/SaluteSpeech · Bab-Freespeech');
+  context.app.voiceOut = false;
+  assert.equal(context.describeVoicing({}), 'LLM: gpt-oss-120b · озвучка выключена');
+  context.app.cfg.llm_model = '';
+  assert.equal(context.describeVoicing({}), 'озвучка выключена');
+});

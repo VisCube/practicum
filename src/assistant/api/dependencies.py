@@ -166,6 +166,13 @@ class Container:
         )
         if has_llm and settings.llm_model:
             pipeline["llm_model"] = settings.llm_model
+        if pipeline["asr"] == "cloudru":
+            pipeline["asr_model"] = (
+                settings.cloudru_streaming_asr_model
+                if settings.cloudru_streaming_asr else settings.stt_model
+            )
+        if pipeline["tts"] == "cloudru":
+            pipeline["tts_model"] = settings.cloudru_tts_model
 
         steps: list[str] = []
         context: dict[str, object]

@@ -50,6 +50,9 @@ class DebugConfig(BaseModel):
     asr: str
     tts: str
     llm: str
+    llm_model: str | None = None
+    asr_model: str | None = None
+    tts_model: str | None = None
     crm: str
     demo_phones: list[str]
     tts_speakers: list[str] = Field(default_factory=list)

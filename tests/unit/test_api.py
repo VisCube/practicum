@@ -179,3 +179,16 @@ def test_asr_probe_uses_streaming_model_when_selected(monkeypatch):
         assert response.status_code == 502
         assert ("test/stream", b"\x00" * 3200) in calls
         assert all(model == "test/stream" for model, _ in calls)
+
+
+def test_debug_config_displays_selected_models_without_fallback():
+    base = dict(asr_adapter="cloudru", tts_adapter="cloudru", fm_api_key="test",
+                cloudru_streaming_asr_model="example/stream", stt_model="example/whisper",
+                cloudru_tts_model="example/tts")
+    for streaming, expected in ((True, "example/stream"), (False, "example/whisper")):
+        with _client(**base, cloudru_streaming_asr=streaming) as client:
+            cfg = client.get("/debug/config").json()
+            assert cfg["asr_model"] == expected
+            assert cfg["tts_model"] == "example/tts"
+            assert cfg["llm_model"] is None
+            assert "asr_fallback_model" not in cfg
