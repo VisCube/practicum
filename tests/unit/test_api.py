@@ -192,3 +192,51 @@ def test_debug_config_displays_selected_models_without_fallback():
             assert cfg["tts_model"] == "example/tts"
             assert cfg["llm_model"] is None
             assert "asr_fallback_model" not in cfg
+
+
+def test_debug_stand_assets_are_served_without_cache_and_only_from_allowlist():
+    import re
+
+    from assistant.api.routes.debug import _ASSET_FILES
+
+    with _client() as client:
+        page = client.get("/debug/")
+        urls = re.findall(r'(?:src|href)="(/debug/assets/[^"]+)"', page.text)
+        assert len(urls) == len(_ASSET_FILES)
+        assert {url.removeprefix("/debug/assets/") for url in urls} == set(_ASSET_FILES)
+        for url in urls:
+            response = client.get(url)
+            assert response.status_code == 200
+            assert "no-store" in response.headers["cache-control"]
+            expected = "text/css" if url.endswith(".css") else "application/javascript"
+            assert expected in response.headers["content-type"]
+            assert response.headers["x-content-type-options"] == "nosniff"
+        assert client.get("/debug/assets/unknown.js").status_code == 404
+        assert client.get("/debug/assets/%2e%2e/index.html").status_code == 404
+
+
+def test_ui_build_changes_when_js_or_css_changes(tmp_path, monkeypatch):
+    import shutil
+
+    from assistant.api.routes import debug
+
+    static = tmp_path / "static"
+    shutil.copytree(debug._HTML.parent, static)
+    monkeypatch.setattr(debug, "_HTML", static / "index.html")
+    monkeypatch.setattr(debug, "_HTML_CACHE", None)
+    _, first, mark = debug._load_static_bundle()
+    assert mark == "barge-50-reply-llm"
+    js = static / "assets/js/dom-state.js"
+    js.write_text(js.read_text() + "\n// change\n")
+    _, second, _ = debug._load_static_bundle()
+    assert second != first
+    css = static / "assets/css/stand.css"
+    css.write_text(css.read_text() + "\n/* change */\n")
+    _, third, _ = debug._load_static_bundle()
+    assert third != second
+
+
+def test_static_assets_absent_when_debug_ui_disabled():
+    settings = Settings(data_dir=DATA, debug_ui=False, _env_file=None)
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/debug/assets/css/stand.css").status_code == 404

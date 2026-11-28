@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 
 from assistant.core.models import Audio, CallState
 from assistant.services.asr.base import AsrError
@@ -39,7 +39,21 @@ router = APIRouter(prefix="/debug", tags=["debug"])
 log = logging.getLogger(__name__)
 
 _MAX_AUDIO_UPLOAD_BYTES = 8 * 1024 * 1024  # 8 МБ (~4+ минуты LPCM 16 kHz)
-_HTML_CACHE: tuple[int, int, str, str, str] | None = None  # (mtime_ns, size, html, build, mark)
+_ASSET_FILES = (
+    "css/stand.css",
+    "js/dom-state.js",
+    "js/helpers-theme.js",
+    "js/voice-microphone.js",
+    "js/transcript.js",
+    "js/api-config.js",
+    "js/audio-player.js",
+    "js/modes-call.js",
+    "js/voice-channel.js",
+    "js/capture-vad.js",
+    "js/composer-tts.js",
+    "js/asr-init.js",
+)
+_HTML_CACHE: tuple[tuple[tuple[int, int], ...], str, str, str] | None = None
 ContainerDep = Annotated[Container, Depends(get_container)]
 
 
@@ -66,21 +80,30 @@ def client_mark(html: str) -> str:
     return html[start:end] if end > start else "?"
 
 
+def _bundle_parts(index: Path) -> tuple[Path, ...]:
+    return (index, *(index.parent / "assets" / name for name in _ASSET_FILES))
+
+
+def _bundle_digest(parts: list[bytes]) -> str:
+    digest = hashlib.sha256()
+    for part in parts:
+        digest.update(len(part).to_bytes(8, "big"))
+        digest.update(part)
+    return digest.hexdigest()[:8]
+
+
 def _load_static_bundle() -> tuple[str, str, str]:
-    """Читает `index.html` с кэшем по `(mtime_ns, size)` без повторного чтения диска."""
+    """Читает HTML и все локальные ресурсы; отпечаток меняется при их изменении."""
     global _HTML_CACHE
-    st = _HTML.stat()
-    if (
-        _HTML_CACHE is not None
-        and _HTML_CACHE[0] == st.st_mtime_ns
-        and _HTML_CACHE[1] == st.st_size
-    ):
-        return _HTML_CACHE[2], _HTML_CACHE[3], _HTML_CACHE[4]
-    raw = _HTML.read_bytes()
-    build = hashlib.sha1(raw).hexdigest()[:8]
-    html = raw.decode("utf-8")
-    mark = client_mark(html)
-    _HTML_CACHE = (st.st_mtime_ns, st.st_size, html, build, mark)
+    paths = _bundle_parts(_HTML)
+    signature = tuple((st.st_mtime_ns, st.st_size) for st in (path.stat() for path in paths))
+    if _HTML_CACHE is not None and _HTML_CACHE[0] == signature:
+        return _HTML_CACHE[1:]
+    parts = [path.read_bytes() for path in paths]
+    html = parts[0].decode("utf-8")
+    mark = client_mark(parts[2].decode("utf-8"))  # первый JS-файл
+    build = _bundle_digest(parts)
+    _HTML_CACHE = (signature, html, build, mark)
     return html, build, mark
 
 
@@ -115,7 +138,7 @@ def log_ui_build() -> None:
         return
     if _PACKAGED_HTML != _HTML and _PACKAGED_HTML.is_file():
         try:
-            packaged = hashlib.sha1(_PACKAGED_HTML.read_bytes()).hexdigest()[:8]
+            packaged = _bundle_digest([path.read_bytes() for path in _bundle_parts(_PACKAGED_HTML)])
             if packaged != ui_build():
                 log.warning(
                     "стенд: копия в пакете (%s) отличается от раздаваемой — "
@@ -189,6 +212,23 @@ async def config(container: ContainerDep) -> DebugConfig:
         tts_speaker=speaker,
         ui_build=ui_build(),
     )
+
+
+@router.get("/assets/{asset_path:path}", include_in_schema=False)
+async def static_asset(asset_path: str) -> Response:
+    """Ровно перечисленные файлы стенда; никакие другие файлы не выдаём."""
+    if asset_path not in _ASSET_FILES:
+        raise HTTPException(404, "not found")
+    path = _HTML.parent / "assets" / asset_path
+    try:
+        content = path.read_bytes()
+    except OSError as exc:
+        raise HTTPException(404, "not found") from exc
+    media_type = "text/css" if asset_path.endswith(".css") else "application/javascript"
+    return Response(content, media_type=media_type, headers={
+        "Cache-Control": "no-store, max-age=0, must-revalidate",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.post("/call/{call_id}/say", response_model=TurnResponse)
