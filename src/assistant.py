@@ -11,7 +11,7 @@ from openai.types.chat import (
 
 from src.config import FM_API_KEY, FM_BASE_URL, LLM_MODEL, SYSTEM_PROMPT
 from src.response_filter import clean_response
-from src.tools import handle_tool_call, TOOL_SCHEMAS
+from src.tools import get_tool_schemas, handle_tool_call
 
 
 class ToolCall:
@@ -37,7 +37,7 @@ class Assistant:
             response = self.client.chat.completions.create(
                 model=LLM_MODEL,
                 messages=self.messages,
-                tools=TOOL_SCHEMAS,
+                tools=get_tool_schemas(),
                 temperature=0.2
             )
             message = response.choices[0].message

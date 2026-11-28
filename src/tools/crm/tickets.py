@@ -73,18 +73,26 @@ def create_ticket(
     category: str,
     phone: str,
     description: str,
+    street: str,
+    house: str,
+    resident: str,
     **fields: str | int,
 ) -> Ticket | dict:
-    category_info = get_category(category)
-    schema = category_info["parameters"]
-    if missing := [f for f in schema["required"] if f not in fields]:
+    if not (category_info := get_category(category)):
+        return {"error": "category not found"}
+    if category_info.action != "ticket":
+        return {"error": "category is not ticketable"}
+
+    fields = {"street": street, "house": house, "resident": resident, **fields}
+    required = (category_info.parameters or {}).get("required", [])
+    if missing := [field for field in required if field not in fields]:
         return {"missing_fields": missing}
 
     data = Ticket(
         id=randint(1234, 7890),
         phone=phone,
         description=description,
-        category=category_info["name"],
+        category=category_info.name,
         status="Зарегистрирована",
         deadline=date.today().strftime("%d.%m.%Y"),
         **fields
