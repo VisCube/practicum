@@ -240,3 +240,12 @@ def test_static_assets_absent_when_debug_ui_disabled():
     settings = Settings(data_dir=DATA, debug_ui=False, _env_file=None)
     with TestClient(create_app(settings)) as client:
         assert client.get("/debug/assets/css/stand.css").status_code == 404
+
+
+def test_debug_config_advertises_cloudru_voice_selection():
+    from assistant.services.tts.cloudru import CLOUDRU_VOICES
+
+    with _client(tts_adapter="cloudru", fm_api_key="test") as client:
+        cfg = client.get("/debug/config").json()
+        assert set(cfg["tts_speakers"]) == set(CLOUDRU_VOICES)
+        assert cfg["tts_speaker"] == "Bab-Freespeech"

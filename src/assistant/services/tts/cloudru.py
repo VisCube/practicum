@@ -8,6 +8,7 @@ import io
 import json
 import re
 import wave
+from collections.abc import Awaitable, Callable
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from websockets.asyncio.client import ClientConnection, connect
@@ -19,6 +20,19 @@ from assistant.services.tts.base import TtsError
 _MAX_AUDIO = 24_000 * 2 * 300  # до 5 минут моно PCM16
 _MAX_CONNECTIONS = 16
 _IDLE_TIMEOUT = 60.0
+
+# Голоса из каталога Foundation Models / SaluteSpeech.
+CLOUDRU_VOICES = (
+    "Mer-Operator",
+    "Kaz-Lifelike",
+    "Tsb-Freespeech",
+    "Tsb-Hesitating",
+    "Gli-Operator",
+    "Gli-Freespeech",
+    "Bab-Debate",
+    "Bab-Energetic",
+    "Bab-Freespeech",
+)
 
 
 def _realtime_url(base_url: str, model: str) -> str:
@@ -89,7 +103,8 @@ class CloudRuTts:
         self._api_key = api_key.strip()
         self._url = _realtime_url(base_url, model)
         self.speaker = speaker
-        self.speakers = [speaker]
+        # Настроенный голос может быть новым и отсутствовать в нашем списке.
+        self.speakers = list(dict.fromkeys((*CLOUDRU_VOICES, speaker)))
         self.language = language
         self.timeout = timeout
         self._slots = asyncio.Semaphore(_MAX_CONNECTIONS)
@@ -119,6 +134,34 @@ class CloudRuTts:
         self, text: str, *, call_id: str, speaker: str | None = None
     ) -> Audio:
         return await self._synthesize_request(text, speaker=speaker, call_id=call_id or None)
+
+    async def stream_for_call(
+        self,
+        text: str,
+        *,
+        call_id: str,
+        speaker: str | None,
+        on_chunk: Callable[[bytes], Awaitable[None]],
+    ) -> None:
+        """Передаёт PCM по мере получения; при отмене соединение не переиспользуется."""
+        text = text.strip()
+        if not text:
+            return
+        try:
+            async with asyncio.timeout(self.timeout):
+                prepared = self._prepare(text)
+                if not prepared:
+                    return
+                await self._synthesize(prepared, speaker or self.speaker, call_id, on_chunk)
+                self._last_text.set((text, prepared))
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError as exc:
+            raise TtsError("Cloud.ru TTS: превышен таймаут") from exc
+        except TtsError:
+            raise
+        except Exception as exc:
+            raise TtsError("Cloud.ru TTS: ошибка потокового синтеза") from exc
 
     async def _synthesize_request(
         self, text: str, *, speaker: str | None, call_id: str | None
@@ -219,7 +262,10 @@ class CloudRuTts:
         if self._closing:
             await asyncio.gather(*self._closing, return_exceptions=True)
 
-    async def _synthesize(self, text: str, voice: str, call_id: str | None) -> Audio:
+    async def _synthesize(
+        self, text: str, voice: str, call_id: str | None,
+        on_chunk: Callable[[bytes], Awaitable[None]] | None = None,
+    ) -> Audio:
         if self._closed:
             raise TtsError("Cloud.ru TTS: адаптер закрыт")
         async with self._slots:
@@ -252,7 +298,7 @@ class CloudRuTts:
             self._busy[ws] = call_id
             success = False
             try:
-                audio = await self._receive_audio(ws, text)
+                audio = await self._receive_audio(ws, text, on_chunk)
                 success = True
                 return audio
             finally:
@@ -274,7 +320,10 @@ class CloudRuTts:
                 else:
                     await ws.close()
 
-    async def _receive_audio(self, ws: ClientConnection, text: str) -> Audio:
+    async def _receive_audio(
+        self, ws: ClientConnection, text: str,
+        on_chunk: Callable[[bytes], Awaitable[None]] | None = None,
+    ) -> Audio:
         await ws.send(
             json.dumps(
                 {
@@ -288,6 +337,8 @@ class CloudRuTts:
             )
         )
         pcm = bytearray()
+        pending = b""
+        total = 0
         while True:
             message = await ws.recv()
             if isinstance(message, bytes):
@@ -306,11 +357,21 @@ class CloudRuTts:
                     chunk = base64.b64decode(event.get("delta", ""), validate=True)
                 except (ValueError, TypeError, binascii.Error) as exc:
                     raise TtsError("Cloud.ru TTS: некорректный аудиочанк") from exc
-            if len(pcm) + len(chunk) > _MAX_AUDIO:
+            total += len(chunk)
+            if total > _MAX_AUDIO:
                 raise TtsError("Cloud.ru TTS: превышен лимит размера аудио")
-            pcm.extend(chunk)
-        if not pcm or len(pcm) % 2:
+            if on_chunk is None:
+                pcm.extend(chunk)
+            else:
+                chunk = pending + chunk
+                aligned = len(chunk) & ~1
+                pending = chunk[aligned:]
+                if aligned:
+                    await on_chunk(chunk[:aligned])
+        if not total or total % 2:
             raise TtsError("Cloud.ru TTS: пустое или повреждённое PCM аудио")
+        if on_chunk is not None:
+            return Audio()
         output = io.BytesIO()
         with wave.open(output, "wb") as wav:
             wav.setnchannels(1)

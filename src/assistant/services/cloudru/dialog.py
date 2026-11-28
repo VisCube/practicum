@@ -29,6 +29,7 @@ from assistant.nlu.escalation import Detection, EscalationDetector
 from assistant.services.cloudru.bridge import (
     UpstreamAssistant,
     UpstreamToolCall,
+    _rag_durations,
     find_cloudru_category,
     load_assistant_cls,
     load_cloudru_slot_labels,
@@ -148,16 +149,21 @@ class CloudRuDialogAdapter:
         self,
         agent: UpstreamAssistant,
         user_input: str,
-    ) -> tuple[str, list[UpstreamToolCall]]:
+    ) -> tuple[str, list[UpstreamToolCall], list[int]]:
         loop = asyncio.get_running_loop()
 
-        def invoke() -> tuple[str, list[UpstreamToolCall]]:
+        def invoke() -> tuple[str, list[UpstreamToolCall], list[int]]:
             # StopIteration не должен переходить через asyncio.Future: поведение
             # зависит от версии Python и может оставить ожидающую задачу без результата.
+            durations: list[int] = []
+            token = _rag_durations.set(durations)
             try:
-                return agent.handle_message(user_input)
+                text, calls = agent.handle_message(user_input)
+                return text, calls, durations
             except StopIteration as exc:
                 raise RuntimeError("upstream tool raised StopIteration") from exc
+            finally:
+                _rag_durations.reset(token)
 
         await asyncio.wait_for(self._semaphore.acquire(), timeout=self.agent_timeout)
         try:
@@ -224,8 +230,8 @@ class CloudRuDialogAdapter:
         timed_out = False
 
         try:
-            response_text, tool_calls = await self._run_agent_call(agent, _START_CUE)
-            events, transferred = await self._apply_tool_calls(session, tool_calls)
+            response_text, tool_calls, rag_times = await self._run_agent_call(agent, _START_CUE)
+            events, transferred = await self._apply_tool_calls(session, tool_calls, rag_times)
             spoken = (
                 say("tech_unavailable")
                 if any(event.payload.get("integration_error") for event in events)
@@ -357,7 +363,7 @@ class CloudRuDialogAdapter:
         agent_text = f"{context}\nТекущая реплика: {text}" if context else text
 
         try:
-            response_text, tool_calls = await self._run_agent_call(agent, agent_text)
+            response_text, tool_calls, rag_times = await self._run_agent_call(agent, agent_text)
         except TimeoutError:
             log.warning("cloudru agent timed out for call %s", session.call_id)
             # Не используем инстанс, пока фоновый поток ещё работает.
@@ -375,7 +381,7 @@ class CloudRuDialogAdapter:
         session.attempts = 0
         if self._session_is_current(session):
             self._save_agent(session.call_id, agent)
-        tool_events, transferred = await self._apply_tool_calls(session, tool_calls)
+        tool_events, transferred = await self._apply_tool_calls(session, tool_calls, rag_times)
         events = [*pre_events, *tool_events]
         if any(event.payload.get("integration_error") for event in tool_events):
             # Результат создания неизвестен: агент мог получить неверное состояние.
@@ -484,8 +490,10 @@ class CloudRuDialogAdapter:
         self,
         session: CallSession,
         tool_calls: list[UpstreamToolCall],
+        rag_times: list[int] | None = None,
     ) -> tuple[list[Event], bool]:
         events: list[Event] = []
+        rag_iter = iter(rag_times or [])
         transferred = False
 
         for call in tool_calls:
@@ -500,6 +508,10 @@ class CloudRuDialogAdapter:
                     },
                 ),
             )
+            if call.name == "search_knowledge_base":
+                rag_ms = next(rag_iter, None)
+                if rag_ms is not None:
+                    events[-1].payload["duration_ms"] = rag_ms
             if call.name == "get_resident_by_phone":
                 self._record_resident(session, parsed)
             elif call.name == "get_category":

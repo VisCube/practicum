@@ -588,3 +588,62 @@ async def test_completed_call_cleanup_releases_bookkeeping():
         assert 'cleanup' not in dialog._agents
     finally:
         await dialog.aclose()
+
+
+@pytest.mark.asyncio
+async def test_rag_duration_is_scoped_per_agent_and_passed_to_tool_event():
+    from types import SimpleNamespace
+
+    from assistant.core.models import CallSession
+    from assistant.services.cloudru.bridge import install_rag_timing
+
+    handlers = {'search_knowledge_base': lambda query: 'ответ'}
+    original = handlers['search_knowledge_base']
+    assert install_rag_timing(handlers)
+    wrapped = handlers['search_knowledge_base']
+    assert install_rag_timing(handlers) and handlers['search_knowledge_base'] is wrapped
+    assert wrapped.__wrapped__ is original
+
+    class Agent:
+        def handle_message(self, text):
+            calls = []
+            for _ in range(2):
+                result = handlers['search_knowledge_base'](query=text)
+                calls.append(SimpleNamespace(
+                    name='search_knowledge_base', arguments={}, result=result,
+                ))
+            return 'ok', calls
+
+    dialog = make_dialog(2)
+    try:
+        first, second = await asyncio.gather(
+            dialog._run_agent_call(Agent(), 'one'), dialog._run_agent_call(Agent(), 'two'),
+        )
+        for text, calls, timings in (first, second):
+            assert text == 'ok' and len(timings) == 2
+            assert all(isinstance(ms, int) and ms >= 0 for ms in timings)
+            events, _ = await dialog._apply_tool_calls(
+                CallSession(call_id='test', phone='+79990000001'), calls, timings,
+            )
+            assert [e.payload['duration_ms'] for e in events] == timings
+    finally:
+        await dialog.aclose()
+
+
+def test_rag_instrumentation_preserves_errors_and_does_not_log_secrets(caplog):
+    from assistant.services.cloudru.bridge import _rag_durations, install_rag_timing
+
+    def fail(query):
+        raise ValueError('secret')
+
+    handlers = {'search_knowledge_base': fail}
+    install_rag_timing(handlers)
+    times = []
+    token = _rag_durations.set(times)
+    try:
+        with caplog.at_level('DEBUG'), pytest.raises(ValueError, match='secret'):
+            handlers['search_knowledge_base']('private query')
+        assert len(times) == 1
+        assert 'private query' not in caplog.text and 'secret' not in caplog.text
+    finally:
+        _rag_durations.reset(token)

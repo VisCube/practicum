@@ -793,3 +793,30 @@ async def test_duplicate_ticket_number_does_not_create_mismatched_outbox_id() ->
         assert second.text != 'Создано снова'
     finally:
         await dialog.aclose()
+
+
+def test_author_rag_handler_is_timed_without_real_network(
+    cloudru_env: None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from assistant.services.cloudru.bridge import _rag_durations
+
+    load_assistant_cls()
+    tools = importlib.import_module("src.tools")
+    search = importlib.import_module("src.tools.search")
+    monkeypatch.setattr(search, "get_access_token", lambda: "test-token")
+
+    class Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict[str, Any]:
+            return {"results": [{"content": "knowledge"}]}
+
+    monkeypatch.setattr(search.requests, "post", lambda *args, **kwargs: Response())
+    durations: list[int] = []
+    token = _rag_durations.set(durations)
+    try:
+        assert tools.TOOL_HANDLERS["search_knowledge_base"](query="question") == "knowledge"
+        assert len(durations) == 1 and durations[0] >= 0
+    finally:
+        _rag_durations.reset(token)

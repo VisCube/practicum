@@ -402,3 +402,111 @@ def test_streaming_failure_reports_error_without_using_classic_asr(monkeypatch: 
                 assert message["code"] == "asr"
                 break
         assert calls == []
+
+
+def test_streamed_reply_is_sent_before_synthesis_finishes() -> None:
+    import base64
+    import threading
+
+    release = threading.Event()
+
+    class StreamingTts:
+        async def stream_for_call(self, text: str, *, call_id: str, speaker: str | None,
+                                  on_chunk: Any) -> None:
+            await on_chunk(b"\x01\x00")
+            await asyncio.to_thread(release.wait, 2)
+            await on_chunk(b"\x02\x00")
+
+    with _client(cloudru_streaming_tts=True) as client:
+        _container(client).tts = StreamingTts()  # type: ignore[assignment]
+        try:
+            with client.websocket_connect("/ws/call") as ws:
+                _start(ws, tts_stream=True)
+                while True:
+                    message = _recv(ws)
+                    if message["t"] == "reply":
+                        break
+                stream_id = message["audio_stream"]["id"]
+                assert message["timings"]["tts_first_chunk"] >= 0
+                assert message["audio_b64"] is None
+                frame = _recv(ws)
+                assert frame["t"] == "tts_chunk" and frame["id"] == stream_id
+                assert base64.b64decode(frame["audio"]) == b"\x01\x00"
+                release.set()
+                frame = _recv(ws)
+                assert frame["t"] == "tts_chunk"
+                assert base64.b64decode(frame["audio"]) == b"\x02\x00"
+                frame = _recv(ws)
+                assert frame == {"t": "tts_done", "id": stream_id, "ok": True}
+                frame = _recv(ws)
+                assert frame["t"] == "turn_done"
+                assert frame["timings"]["tts_first_chunk"] == message["timings"]["tts_first_chunk"]
+                assert frame["timings"]["tts"] >= frame["timings"]["tts_first_chunk"]
+        finally:
+            release.set()
+
+
+def test_stream_error_after_chunk_reports_failure_and_preserves_terminal_order() -> None:
+    from assistant.services.tts.base import TtsError
+
+    class FailingTts:
+        async def stream_for_call(self, text: str, *, call_id: str, speaker: str | None,
+                                  on_chunk: Any) -> None:
+            await on_chunk(b"\x01\x00")
+            raise TtsError("simulated")
+
+    with _client(cloudru_streaming_tts=True) as client:
+        container = _container(client)
+        container.tts = FailingTts()  # type: ignore[assignment]
+
+        async def terminal_start(call_id: str, phone: str) -> Reply:
+            return Reply(text="До свидания", end_call=True, state=CallState.ENDED)
+
+        container.orchestrator.start = terminal_start  # type: ignore[method-assign]
+        with client.websocket_connect("/ws/call") as ws:
+            _start(ws, tts_stream=True)
+            frames = []
+            while not frames or frames[-1]["t"] != "ended":
+                frames.append(_recv(ws))
+            kinds = [f["t"] for f in frames]
+            assert kinds.index("reply") < kinds.index("tts_chunk") < kinds.index("tts_done")
+            assert kinds.index("tts_done") < kinds.index("ended")
+            assert next(f for f in frames if f["t"] == "tts_done")["ok"] is False
+
+
+def test_stream_flag_requires_client_capability() -> None:
+    class CompatibleTts:
+        async def synthesize(self, text: str, *, speaker: str | None = None) -> Any:
+            from assistant.core.models import Audio
+            return Audio(data=b"wav-data", mime="audio/wav")
+
+        async def stream_for_call(self, *args: Any, **kwargs: Any) -> None:
+            raise AssertionError("legacy client must not receive streaming audio")
+
+    with _client(cloudru_streaming_tts=True) as client:
+        _container(client).tts = CompatibleTts()  # type: ignore[assignment]
+        with client.websocket_connect("/ws/call") as ws:
+            _start(ws)
+            reply = _drain_greeting(ws)
+            assert "audio_stream" not in reply
+            assert reply["audio_b64"] is not None
+
+
+def test_audio_latency_id_is_carried_from_asr_to_reply() -> None:
+    class Recognizer:
+        async def transcribe(self, audio: Any) -> str:
+            return "Добрый день"
+
+    with _client() as client:
+        _container(client).asr = Recognizer()  # type: ignore[assignment]
+        with client.websocket_connect("/ws/call") as ws:
+            _start(ws)
+            _drain_greeting(ws)
+            ws.send_text(json.dumps({"t": "speech_start"}))
+            ws.send_bytes(PCM_100MS * 4)
+            ws.send_text(json.dumps({"t": "utterance_end", "latency_id": 42}))
+            messages = []
+            while not messages or messages[-1]["t"] != "reply":
+                messages.append(_recv(ws))
+            assert next(m for m in messages if m["t"] == "asr")["latency_id"] == 42
+            assert messages[-1]["latency_id"] == 42

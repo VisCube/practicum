@@ -34,7 +34,7 @@
     const DUCK_COMMIT_FAST_MS = 300;
     const DUCK_RESUME_MS = 250;
     const DUCK_SILENCE_MS = 350;
-    const DUCK_RETRY_MS = 700;
+    const DUCK_RETRY_MS = 500;
     const BARGE_TAIL_MS = 300;
     const BARGE_GAP_MS = 250;
 
@@ -766,6 +766,7 @@
       }
       if (voiced) {
         micStream.lastVoiceAt = now;
+        micStream.lastVoicePerf = performance.now();
         micStream.voicedMs = (micStream.voicedMs || 0) + frameMs;
         if (!micStream.streaming && micStream.voicedMs >= MIN_SPEECH_MS) startUtterance();
         return;
@@ -840,12 +841,19 @@
         setVoiceState('listening');
         return;
       }
+      const endedAt = performance.now();
+      const lastVoice = Number.isFinite(micStream.lastVoicePerf) ? micStream.lastVoicePerf : endedAt;
       micStream.streaming = false;
       micStream.lastVoiceAt = 0;
       micStream.voicedMs = 0;
       console.info('[vad] реплика: ' + (Date.now() - (micStream.startedAt || Date.now()))
         + ' мс, отправлено ' + ms + ' мс');
-      if (!voiceSend({ t: 'utterance_end', ms: ms })) {
+      const latencyId = voice.latencySeq = (voice.latencySeq || 0) + 1;
+      if (!voice.latencies) voice.latencies = new Map();
+      voice.latencies.set(latencyId, { lastVoice, endedAt });
+      while (voice.latencies.size > 16) voice.latencies.delete(voice.latencies.keys().next().value);
+      if (!voiceSend({ t: 'utterance_end', ms: ms, latency_id: latencyId })) {
+        voice.latencies.delete(latencyId);
         failAudioSend('Не удалось завершить передачу речи', true);
         return;
       }

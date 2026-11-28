@@ -305,9 +305,14 @@ test('failed or congested audio sends abort the utterance instead of completing 
   vm.runInContext(section('    function failAudioSend(', '    /* =========================================================\n       Композер'), context);
   const controls = () => sent.filter(x => typeof x === 'string').map(x => JSON.parse(x).t);
   context.startUtterance();
+  context.micStream.lastVoicePerf = 4700;
   context.onAudioFrame(new Int16Array(5000));
   context.endUtterance();
   assert.deepEqual(controls(), ['speech_start', 'utterance_end']);
+  const endFrame = JSON.parse(sent.find(x => typeof x === 'string' && JSON.parse(x).t === 'utterance_end'));
+  assert.equal(endFrame.latency_id, 1);
+  assert.equal(context.voice.latencies.get(1).lastVoice, 4700);
+  assert.equal(context.voice.latencies.get(1).endedAt, 5000);
   sent.length = 0;
   now += 2000;
   context.micStream.preroll = [new Int16Array(20)];
@@ -605,4 +610,53 @@ test('bot message metadata shows the configured LLM without a header', () => {
   assert.equal(context.describeVoicing({}), 'LLM: gpt-oss-120b · озвучка выключена');
   context.app.cfg.llm_model = '';
   assert.equal(context.describeVoicing({}), 'озвучка выключена');
+});
+
+test('stream plays ordered PCM and ignores stale chunks after completion', async () => {
+  const nodes = [];
+  const logs = [];
+  const voice = { latencies: new Map([[42, { lastVoice: 100, endedAt: 350, turn: 7 }]]) };
+  const track = { stop() {} };
+  const ctx = {
+    state: 'running', currentTime: 1,
+    createMediaStreamDestination: () => ({ stream: { getTracks: () => [track] }, disconnect() {} }),
+    createBuffer: (_, count, rate) => ({ duration: count / rate, getChannelData: () => new Float32Array(count) }),
+    createBufferSource: () => { const n = { connect() {}, disconnect() {}, start(at) { this.at = at; }, stop() {} }; nodes.push(n); return n; },
+  };
+  class Audio { play() { return Promise.resolve(); } pause() {} removeAttribute() {} load() {} remove() {} }
+  const context = vm.createContext({
+    console: { info: (...args) => logs.push(args.join(' ')), warn() {} },
+    Audio, DataView, Uint8Array, performance: { now: () => 1000 }, setTimeout, clearTimeout, voice,
+    atob: x => Buffer.from(x, 'base64').toString('binary'),
+    document: { body: { appendChild() {} } },
+    app: { ttsSpeaker: '' }, speaker: {}, speechSeq: 0,
+    stopSpeechWatchdog() {}, releaseSpeaker() {}, beginSpeaking() {}, endSpeaking() {}, showStatus() {},
+    ensureAudioContext: async () => ctx,
+  });
+  vm.runInContext(section('    let activeTtsStream = null;', '    async function speak(reply,'), context);
+  const done = context.speakStreaming({ id: 'a', format: 'pcm16', rate: 24000 }, 42);
+  context.receiveTtsChunk({ id: 'a', audio: 'AQA=' });
+  context.receiveTtsChunk({ id: 'old', audio: 'AgA=' });
+  await new Promise(resolve => setImmediate(resolve));
+  context.receiveTtsChunk({ id: 'a', audio: 'AgA=' });
+  assert.equal(nodes.length, 2);
+  assert.ok(nodes[1].at > nodes[0].at);
+  assert.match(logs.join('\n'), /запланированное начало аудио: 1000 мс \(ход 7/);
+  assert.match(logs.join('\n'), /ожидание VAD: 250 мс/);
+  assert.equal(voice.latencies.size, 0);
+  context.finishTtsStream({ id: 'a', ok: true });
+  context.receiveTtsChunk({ id: 'a', audio: 'AwA=' });
+  assert.equal(nodes.length, 2);
+  nodes.forEach(node => node.onended());
+  assert.equal((await done).ok, true);
+});
+
+test('RAG timing console output contains only duration and turn', () => {
+  const logs = [];
+  const context = vm.createContext({ console: { info: x => logs.push(x) } });
+  vm.runInContext(section('    function logRagTiming(', '    function logTimings('), context);
+  context.logRagTiming({ name: 'search_knowledge_base', duration_ms: 123, arguments: { query: 'secret' } }, 3);
+  context.logRagTiming({ name: 'search_knowledge_base' }, 3);
+  context.logRagTiming({ name: 'get_ticket', duration_ms: 200 }, 3);
+  assert.deepEqual(logs, ['[rag] поиск в базе знаний: 123 мс (ход 3)']);
 });

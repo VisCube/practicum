@@ -8,12 +8,14 @@
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import importlib
 import json
 import logging
 import re
 import sys
+import time
 import types
 from pathlib import Path
 from typing import Any, Protocol
@@ -239,10 +241,45 @@ def find_cloudru_resident(phone: str) -> Owner | None:
     return resident_dict_to_owner(raw, fallback_phone=phone)
 
 
+# Измерение только в потоке вызова агента; параллельные звонки изолированы.
+_rag_durations: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar(
+    "rag_durations", default=None,
+)
+
+
+def install_rag_timing(handlers: dict[str, Any]) -> bool:
+    """Обёртка реестра в памяти, без изменений файлов или поведения инструмента."""
+    original = handlers.get("search_knowledge_base")
+    if not callable(original):
+        return False
+    if getattr(original, "_stand_rag_timing", False):
+        return True
+
+    @functools.wraps(original)
+    def timed(*args: Any, **kwargs: Any) -> Any:
+        started = time.perf_counter()
+        try:
+            return original(*args, **kwargs)
+        finally:
+            elapsed = int((time.perf_counter() - started) * 1000)
+            durations = _rag_durations.get()
+            if durations is not None:
+                durations.append(elapsed)
+            log.debug("cloudru RAG tool duration=%d ms", elapsed)
+
+    timed._stand_rag_timing = True  # type: ignore[attr-defined]
+    handlers["search_knowledge_base"] = timed
+    return True
+
+
 def load_assistant_cls() -> type[UpstreamAssistant]:
     """Лениво загружает класс `Assistant` из `_upstream`."""
     ensure_upstream_src()
     module = importlib.import_module("src.assistant")
+    tools = importlib.import_module("src.tools")
+    handlers = getattr(tools, "TOOL_HANDLERS", None)
+    if not isinstance(handlers, dict) or not install_rag_timing(handlers):
+        log.warning("cloudru RAG timing unavailable: unsupported tool registry")
     cls: type[UpstreamAssistant] = module.Assistant
     return cls
 

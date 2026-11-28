@@ -146,6 +146,8 @@
       voice.pingTimer = null;
       voice.ws = null;
       voice.ready = false;
+      if (voice.latencies) voice.latencies.clear();
+      if (typeof activeTtsStream !== 'undefined' && activeTtsStream && !activeTtsStream.done) stopSpeech();
       abortUtterance(false);
       setChannelLabel(null);
       try { ws.close(); } catch { /* канал уже закрыт */ }
@@ -235,6 +237,8 @@
             ui: UI_BUILD,
             audio: app.voiceOut,
             tts_speaker: app.ttsSpeaker || '',
+            tts_stream: typeof window !== 'undefined'
+              && Boolean((window.AudioContext || window.webkitAudioContext)?.prototype?.createMediaStreamDestination),
           };
           if (resumeCallId) frame.resume_call_id = resumeCallId;
           voiceSend(frame);
@@ -251,6 +255,8 @@
           voice.pingTimer = null;
           voice.ws = null;
           voice.ready = false;
+          if (voice.latencies) voice.latencies.clear();
+          if (typeof activeTtsStream !== 'undefined' && activeTtsStream && !activeTtsStream.done) stopSpeech();
           abortUtterance(false);
           setChannelLabel(null);
           if (!settled) { fail('канал закрылся (' + event.code + ')'); return; }
@@ -290,7 +296,14 @@
             showStatus('');
           }
           break;
-        case 'asr':
+        case 'asr': {
+          const latency = voice.latencies?.get(message.latency_id);
+          if (latency) {
+            latency.asrAt = performance.now();
+            console.info('[latency] конец речи → текст ASR: '
+              + Math.round(latency.asrAt - latency.lastVoice) + ' мс');
+            if (!message.text) voice.latencies.delete(message.latency_id);
+          }
           if (message.text) {
             addBubble('user', message.text, 'распознано: '
               + (app.cfg.asr_model || app.cfg.asr || 'asr'));
@@ -304,13 +317,29 @@
             showStatus('Речь не распознана — попробуйте сказать громче', true);
           }
           break;
+        }
         case 'reply': {
+          const latency = voice.latencies?.get(message.latency_id);
+          if (latency) {
+            latency.replyAt = performance.now();
+            latency.turn = message.turn;
+            latency.timings = message.timings || {};
+            if (latency.asrAt !== undefined) {
+              console.info('[latency] текст ASR → ответ' + (message.audio_stream ? ' с первым аудио' : '') + ': '
+                + Math.round(latency.replyAt - latency.asrAt) + ' мс (ход ' + message.turn + ')');
+            }
+            if (!message.audio_stream || !app.voiceOut) voice.latencies.delete(message.latency_id);
+          }
           app.statusError = false;
           showStatus('');
           if (typeof message.turn === 'number') voice.turn = message.turn;
           if (typeof message.state === 'string' && message.state) voice.dialogState = message.state;
           setBusy(false);
           logTimings(message.timings);
+          if (message.audio_stream && Number.isFinite(message.timings?.tts_first_chunk)) {
+            console.info('[tts] первый аудиофрагмент: ' + message.timings.tts_first_chunk
+              + ' мс от начала синтеза (ход ' + message.turn + ')');
+          }
 
           if (voice.initCard) {
             const elapsedMs = voice.startAt ? Math.round(performance.now() - voice.startAt) : 0;
@@ -320,7 +349,10 @@
 
           const events = message.events || [];
           events.forEach((ev) => {
-            if (ev.type === 'tool_call') addToolCall(ev.payload);
+            if (ev.type === 'tool_call') {
+              logRagTiming(ev.payload, message.turn);
+              addToolCall(ev.payload);
+            }
             else if (ev.type === 'outage_notice') addOutageNotice(ev.payload);
           });
           if (message.text) addBubble('bot', message.text, describeVoicing(message));
@@ -344,7 +376,8 @@
               );
             };
             if (message.text && app.voiceOut) {
-              speak({ text: message.text, audio_b64: message.audio_b64, audio_mime: message.audio_mime })
+              (message.audio_stream ? speakStreaming(message.audio_stream, message.latency_id) :
+                speak({ text: message.text, audio_b64: message.audio_b64, audio_mime: message.audio_mime }))
                 .finally(finishEnd);
             } else {
               finishEnd();
@@ -354,7 +387,8 @@
 
           if (message.text && app.voiceOut) {
             setVoiceState('speaking');
-            speak({ text: message.text, audio_b64: message.audio_b64, audio_mime: message.audio_mime })
+            (message.audio_stream ? speakStreaming(message.audio_stream, message.latency_id) :
+              speak({ text: message.text, audio_b64: message.audio_b64, audio_mime: message.audio_mime }))
               .finally(() => {
                 if (inCall() && !app.ending && !app.speaking) setVoiceState('listening');
                 focusInput();
@@ -365,6 +399,12 @@
           }
           break;
         }
+        case 'tts_chunk':
+          receiveTtsChunk(message);
+          break;
+        case 'tts_done':
+          finishTtsStream(message);
+          break;
         case 'state':
           if (app.ending) break;
           if (message.value === 'listening' && app.speaking) break;
@@ -440,6 +480,7 @@
       const ws = voice.ws;
       voice.ws = null;
       voice.ready = false;
+      if (voice.latencies) voice.latencies.clear();
       voice.state = 'idle';
       voice.initCard = null;
       voice.reconnectTried = false;
@@ -580,12 +621,17 @@
       const modelLabel = model ? 'LLM: ' + model.split('/').pop() : '';
       let voicing;
       if (!app.voiceOut) voicing = 'озвучка выключена';
-      else if (reply.audio_b64) {
+      else if (reply.audio_b64 || reply.audio_stream) {
         voicing = 'озвучено: ' + (app.cfg.tts_model || app.cfg.tts || 'tts')
           + (app.ttsSpeaker ? ' · ' + app.ttsSpeaker : '');
       } else if (canBrowserSpeak()) voicing = 'озвучено: браузер';
       else voicing = 'без озвучки';
       return [modelLabel, voicing].filter(Boolean).join(' · ');
+    }
+
+    function logRagTiming(tool, turn) {
+      if (tool?.name !== 'search_knowledge_base' || !Number.isFinite(tool.duration_ms)) return;
+      console.info('[rag] поиск в базе знаний: ' + tool.duration_ms + ' мс (ход ' + turn + ')');
     }
 
     function logTimings(timings, label) {

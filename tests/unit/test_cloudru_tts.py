@@ -183,3 +183,91 @@ def test_cloudru_ignores_global_normalization():
     assert tts._prepare("Заявка № 42, ЖКХ. Тариф (по договору).") == (
         "Заявка № 42, ЖКХ. Тариф, по договору."
     )
+
+
+def test_all_documented_cloudru_voices_and_configured_default():
+    from assistant.services.tts.cloudru import CLOUDRU_VOICES
+
+    assert set(CLOUDRU_VOICES) == {
+        "Mer-Operator", "Kaz-Lifelike", "Tsb-Freespeech", "Tsb-Hesitating",
+        "Gli-Operator", "Gli-Freespeech", "Bab-Debate", "Bab-Energetic", "Bab-Freespeech",
+    }
+    tts = CloudRuTts(api_key="secret", base_url="https://example.com/v1")
+    assert tts.speaker == "Bab-Freespeech"
+    assert set(tts.speakers) == set(CLOUDRU_VOICES)
+    custom = CloudRuTts(api_key="secret", base_url="https://example.com/v1", speaker="custom")
+    assert custom.speaker == "custom"
+    assert set(custom.speakers) == set(CLOUDRU_VOICES) | {"custom"}
+
+
+def test_each_documented_voice_is_sent_to_tts_session():
+    from assistant.services.tts.cloudru import CLOUDRU_VOICES
+
+    async def scenario():
+        selected = []
+
+        async def handler(ws):
+            await ws.send(json.dumps({"type": "session.created"}))
+            update = json.loads(await ws.recv())
+            voice = update["session"]["voice"]
+            selected.append(voice)
+            assert update["session"]["gigatts"]["voice"] == voice
+            await ws.send(json.dumps({"type": "session.updated", "session": update["session"]}))
+            await ws.recv()
+            await ws.send(json.dumps({
+                "type": "response.audio.delta", "delta": base64.b64encode(b"\x01\x00").decode(),
+            }))
+            await ws.send(json.dumps({
+                "type": "response.done", "response": {"status": "completed"},
+            }))
+
+        async with serve(handler, "127.0.0.1", 0, subprotocols=["realtime"]) as server:
+            tts = CloudRuTts(api_key="key", base_url="https://example.com")
+            tts._url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            for voice in CLOUDRU_VOICES:
+                assert not (await tts.synthesize("проба", speaker=voice)).empty
+            assert selected == list(CLOUDRU_VOICES)
+            await tts.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_stream_sends_pcm_before_provider_finishes():
+    async def scenario():
+        first_received = asyncio.Event()
+        release = asyncio.Event()
+        chunks = []
+
+        async def handler(ws):
+            await ws.send(json.dumps({"type": "session.created"}))
+            update = json.loads(await ws.recv())
+            await ws.send(json.dumps({"type": "session.updated", "session": update["session"]}))
+            await ws.recv()
+            # Deliberately split a PCM16 sample between provider chunks.
+            for part in (b"\x01", b"\x00\x02\x00"):
+                await ws.send(json.dumps({"type": "response.audio.delta",
+                                          "delta": base64.b64encode(part).decode()}))
+            await release.wait()
+            await ws.send(json.dumps({"type": "response.done",
+                                      "response": {"status": "completed"}}))
+
+        async def on_chunk(chunk):
+            chunks.append(chunk)
+            first_received.set()
+
+        async with serve(handler, "127.0.0.1", 0, subprotocols=["realtime"]) as server:
+            tts = CloudRuTts(api_key="key", base_url="https://example.com", timeout=3)
+            tts._url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            task = asyncio.create_task(tts.stream_for_call(
+                "проверка", call_id="test", speaker=None, on_chunk=on_chunk,
+            ))
+            try:
+                await asyncio.wait_for(first_received.wait(), 1)
+                assert chunks == [b"\x01\x00\x02\x00"]
+                assert not task.done()
+            finally:
+                release.set()
+            await asyncio.wait_for(task, 1)
+            await tts.aclose()
+
+    asyncio.run(scenario())

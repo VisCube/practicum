@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import time
@@ -26,6 +27,7 @@ from assistant.core.models import Audio, CallState, Event, Reply
 from assistant.core.voice_session import VoiceSession, VoiceState
 from assistant.services.asr.base import AsrError
 from assistant.services.asr.cloudru_streaming import CloudRuStreamSession
+from assistant.services.tts.base import TtsError
 from assistant.templates.phrases import say
 
 from ..dependencies import Container
@@ -68,12 +70,14 @@ class VoiceConnection:
         *,
         with_audio: bool = True,
         tts_speaker: str | None = None,
+        streaming_tts: bool = False,
     ) -> None:
         self.ws = ws
         self.container = container
         self.session = session
         self.with_audio = with_audio
         self.tts_speaker = tts_speaker
+        self.streaming_tts = streaming_tts
         self._send_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._dialog_tasks: set[asyncio.Task[Any]] = set()
@@ -98,9 +102,11 @@ class VoiceConnection:
                 kind = payload.get("t")
                 if kind == "reply":
                     self._last_reply_turn = payload.get("turn")
-                    self.container.journal(self.session.call_id, "reply_sent", turn=payload.get("turn"),
-                                           text=payload.get("text", ""), timings=payload.get("timings") or {},
-                                           audio=bool(payload.get("audio_b64")))
+                    self.container.journal(
+                        self.session.call_id, "reply_sent", turn=payload.get("turn"),
+                        text=payload.get("text", ""), timings=payload.get("timings") or {},
+                        audio=bool(payload.get("audio_b64") or payload.get("audio_stream")),
+                    )
                 elif kind == "error":
                     self.container.journal(self.session.call_id, "error", turn=self.session.turn,
                                            code=str(payload.get("code", "unknown")))
@@ -148,6 +154,7 @@ class VoiceConnection:
         *,
         is_start: bool = False,
         terminal: bool = False,
+        synthesize_audio: bool = True,
     ) -> dict[str, Any] | None:
         """Собирает ответ бота с озвучкой, событиями и карточкой старта."""
         started = time.perf_counter()
@@ -155,7 +162,7 @@ class VoiceConnection:
             call_id,
             reply,
             heard=heard,
-            with_audio=self.with_audio,
+            with_audio=self.with_audio and synthesize_audio,
             tts_speaker=self.tts_speaker,
             timings=timings,
         )
@@ -190,6 +197,72 @@ class VoiceConnection:
             int((time.perf_counter() - started) * 1000),
         )
         return payload
+
+    async def _emit_reply(
+        self, reply: Reply, heard: str | None, timings: dict[str, int], generation: int,
+        *, turn: int, is_start: bool = False, terminal: bool = False,
+        latency_id: int | None = None,
+    ) -> bool:
+        """Старые клиенты получают WAV, поддерживающие поток — PCM по частям."""
+        stream_fn = getattr(self.container.tts, "stream_for_call", None)
+        streaming = (
+            self.streaming_tts and self.container.settings.cloudru_streaming_tts
+            and self.with_audio and bool(reply.text) and callable(stream_fn)
+        )
+        payload = await self._reply_payload(
+            self.session.call_id, reply, heard, timings, generation,
+            is_start=is_start, terminal=terminal, synthesize_audio=not streaming,
+        )
+        if payload is None:
+            return False
+        payload["turn"] = turn
+        if latency_id is not None:
+            payload["latency_id"] = latency_id
+        if not streaming:
+            self._last_timings = payload.get("timings") or {}
+            await self.send(payload)
+            return True
+
+        stream_id = uuid4().hex
+        began = False
+        started = time.perf_counter()
+
+        async def send_chunk(chunk: bytes) -> None:
+            nonlocal began
+            if self.closed or (not terminal and self.session.is_stale(generation)):
+                raise asyncio.CancelledError
+            if not began:
+                timings["tts_first_chunk"] = int((time.perf_counter() - started) * 1000)
+                payload["timings"] = dict(timings)
+                payload["audio_stream"] = {"id": stream_id, "rate": 24000, "format": "pcm16"}
+                await self.send(payload)
+                began = True
+            await self.send({"t": "tts_chunk", "id": stream_id,
+                             "audio": base64.b64encode(chunk).decode("ascii")})
+            if self.closed:
+                raise asyncio.CancelledError
+
+        try:
+            await stream_fn(reply.text, call_id=self.session.call_id,
+                            speaker=self.tts_speaker, on_chunk=send_chunk)
+        except asyncio.CancelledError:
+            raise
+        except TtsError:
+            log.warning("ws streaming tts failed for call %s", self.session.call_id)
+            self.container.journal(self.session.call_id, "tts_error")
+            if began:
+                await self.send({"t": "tts_done", "id": stream_id, "ok": False})
+            else:
+                # Без воспроизведённого фрагмента допустим обычный браузерный TTS.
+                await self.send(payload)
+        else:
+            if began:
+                await self.send({"t": "tts_done", "id": stream_id, "ok": True})
+            else:
+                await self.send(payload)
+        timings["tts"] = int((time.perf_counter() - started) * 1000)
+        self._last_timings = dict(timings)
+        return True
 
     async def _finalize_terminal_reply(self, reply: Reply) -> None:
         """Фиксирует завершение/перевод звонка и гарантированно уведомляет клиент."""
@@ -227,20 +300,12 @@ class VoiceConnection:
 
         try:
             await self.send_state(VoiceState.speaking)
-            payload = await self._reply_payload(
-                self.session.call_id,
-                reply,
-                None,
-                {"dialog": dialog_ms},
-                generation,
-                is_start=True,
-                terminal=is_terminal,
+            emitted = await self._emit_reply(
+                reply, None, {"dialog": dialog_ms}, generation, turn=self.session.turn,
+                is_start=True, terminal=is_terminal,
             )
-            if payload is None:
+            if not emitted:
                 return
-
-            self._last_timings = payload.get("timings") or {}
-            await self.send(payload)
             await self.send({
                 "t": "turn_done",
                 "turn": self.session.turn,
@@ -270,6 +335,7 @@ class VoiceConnection:
         emit_asr: bool = False,
         pcm_override: bytes | None = None,
         stream: CloudRuStreamSession | None = None,
+        latency_id: int | None = None,
     ) -> None:
         """Реплика клиента: аудио из буфера (или готовый текст) → ответ бота."""
         pcm = b"" if text is not None else (
@@ -311,12 +377,15 @@ class VoiceConnection:
             if self.session.is_stale(generation):
                 return
             if not heard:
-                await self.send({"t": "asr", "text": "", "ms": timings["asr"]})
+                await self.send({"t": "asr", "text": "", "ms": timings["asr"],
+                                 "latency_id": latency_id})
                 await self.send_state(VoiceState.listening)
                 return
-            await self.send({"t": "asr", "text": heard, "ms": timings["asr"]})
+            await self.send({"t": "asr", "text": heard, "ms": timings["asr"],
+                             "latency_id": latency_id})
         elif emit_asr:
-            await self.send({"t": "asr", "text": heard, "ms": timings.get("asr", 0)})
+            await self.send({"t": "asr", "text": heard, "ms": timings.get("asr", 0),
+                             "latency_id": latency_id})
 
         if self.session.is_stale(generation):
             return
@@ -347,19 +416,12 @@ class VoiceConnection:
 
         try:
             await self.send_state(VoiceState.speaking)
-            payload = await self._reply_payload(
-                self.session.call_id,
-                reply,
-                heard,
-                timings,
-                generation,
-                terminal=is_terminal,
+            emitted = await self._emit_reply(
+                reply, heard, timings, generation, turn=turn, terminal=is_terminal,
+                latency_id=latency_id,
             )
-            if payload is None:
+            if not emitted:
                 return
-            payload["turn"] = turn
-            self._last_timings = payload.get("timings") or {}
-            await self.send(payload)
             await self.send({"t": "turn_done", "turn": turn, "timings": self._last_timings})
         except asyncio.CancelledError:
             if is_terminal:
@@ -393,7 +455,10 @@ class VoiceConnection:
         log.info("ws ASR source=non_streaming")
         return await self.container.asr.transcribe(Audio(data=pcm, mime="audio/pcm"))
 
-    async def _precheck_concurrent_utterance(self, pcm: bytes, stream: CloudRuStreamSession | None = None) -> None:
+    async def _precheck_concurrent_utterance(
+        self, pcm: bytes, stream: CloudRuStreamSession | None = None,
+        latency_id: int | None = None,
+    ) -> None:
         """Распознаёт вдогонку пришедший звук ДО отмены текущего хода LLM.
 
         Если это кашель, вздох или шум (ASR вернул пустую строку) — активный ход
@@ -424,7 +489,9 @@ class VoiceConnection:
                 asr_ms,
             )
             return
-        self.start_turn(self.handle_utterance(text=heard, asr_ms=asr_ms, emit_asr=True))
+        self.start_turn(self.handle_utterance(
+            text=heard, asr_ms=asr_ms, emit_asr=True, latency_id=latency_id,
+        ))
 
     # ---------- разбор входящих ----------
 
@@ -521,20 +588,30 @@ class VoiceConnection:
             await self.send({"t": "pong"})
             return True
         if kind == "utterance_end":
+            raw_latency_id = event.get("latency_id")
+            latency_id = (
+                raw_latency_id
+                if type(raw_latency_id) is int and 0 <= raw_latency_id < 2**53
+                else None
+            )
             stream, self._asr_stream = self._asr_stream, None
             if self._turn_task and not self._turn_task.done():
                 pcm = self.session.take_audio()
                 self._cancel_pre_asr()
-                self._pre_asr_task = self.spawn(self._precheck_concurrent_utterance(pcm, stream))
+                self._pre_asr_task = self.spawn(
+                    self._precheck_concurrent_utterance(pcm, stream, latency_id)
+                )
                 if stream is not None:
                     self._pre_asr_task.add_done_callback(lambda _: stream.cancel())
             elif stream is not None:
                 pcm = self.session.take_audio()
-                self.start_turn(self.handle_utterance(pcm_override=pcm, stream=stream))
+                self.start_turn(self.handle_utterance(
+                    pcm_override=pcm, stream=stream, latency_id=latency_id,
+                ))
                 if self._turn_task is not None:
                     self._turn_task.add_done_callback(lambda _: stream.cancel())
             else:
-                self.start_turn(self.handle_utterance())
+                self.start_turn(self.handle_utterance(latency_id=latency_id))
             return True
         if kind == "text":
             self._drop_asr_stream()
@@ -607,6 +684,7 @@ async def voice_call(ws: WebSocket) -> None:
         session,
         with_audio=_parse_audio_flag(start, ws),
         tts_speaker=_parse_speaker(start, ws),
+        streaming_tts=start.get("tts_stream") is True,
     )
     _ACTIVE_CONNECTIONS[call_id] = connection
     if resuming:

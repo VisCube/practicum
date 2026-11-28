@@ -168,6 +168,7 @@
       volumeTimer: 0,
       quietWav: null,       // копия WAV только для поиска тихого участка
       quietWavSeq: -1,
+      stream: null,
     };
 
     function stopSpeechWatchdog() {
@@ -175,6 +176,23 @@
     }
 
     function releaseSpeaker() {
+      if (speaker.stream) {
+        const stream = speaker.stream;
+        stream.closed = true;
+        for (const node of stream.nodes) {
+          node.onended = null;
+          try { node.stop(); } catch { /* уже */ }
+          try { node.disconnect(); } catch { /* уже */ }
+        }
+        stream.nodes.clear();
+        if (stream.destination) {
+          try { stream.destination.disconnect(); } catch { /* уже */ }
+          stream.destination.stream.getTracks().forEach(track => track.stop());
+        }
+        stream.queue.length = 0;
+        if (activeTtsStream === stream) activeTtsStream = null;
+        speaker.stream = null;
+      }
       speaker.quietWav = null;
       speaker.quietWavSeq = -1;
       if (speaker.volumeTimer) { clearInterval(speaker.volumeTimer); speaker.volumeTimer = 0; }
@@ -184,6 +202,7 @@
         const el = speaker.el;
         el.onended = null;
         el.onerror = null;
+        if (el.srcObject) el.srcObject = null;
         try { el.pause(); } catch { /* уже */ }
         setTimeout(() => {
           try { el.removeAttribute('src'); el.load(); el.remove(); } catch { /* уже */ }
@@ -589,6 +608,150 @@
       micStream.duckMs = 0;
       setSpeaking(null);
       refreshComposer();
+    }
+
+    // PCM16 chunks arrive over the call WebSocket; no full WAV is assembled.
+    let activeTtsStream = null;
+    const STREAM_MAX_PENDING_BYTES = 24000 * 2 * 90;
+
+    function speakStreaming(info, latencyId) {
+      const seq = ++speechSeq;
+      stopSpeechWatchdog();
+      const oldFinish = speaker.finish;
+      speaker.finish = null;
+      releaseSpeaker();
+      if (oldFinish) oldFinish({ ok: true, interrupted: true });
+      const stream = {
+        id: info.id, rate: info.rate, queue: [], queuedBytes: 0,
+        nodes: new Set(), destination: null, nextAt: 0,
+        ready: false, done: false, ok: true, closed: false, latencyId, loggedStart: false,
+      };
+      activeTtsStream = stream;
+      speaker.stream = stream;
+      beginSpeaking('Бот говорит' + (app.ttsSpeaker ? ' · ' + app.ttsSpeaker : ''));
+      const result = new Promise((resolve) => {
+        let settled = false;
+        const finish = (outcome) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(stream.timer);
+          stream.closed = true;
+          if (typeof voice !== 'undefined' && voice.latencies) voice.latencies.delete(stream.latencyId);
+          if (activeTtsStream === stream) activeTtsStream = null;
+          if (speaker.finish === finish) speaker.finish = null;
+          if (!outcome.interrupted && speaker.stream === stream) releaseSpeaker();
+          if (seq === speechSeq) endSpeaking();
+          if (!outcome.ok && !outcome.interrupted) showStatus('Ошибка потоковой озвучки', true);
+          resolve(outcome);
+        };
+        speaker.finish = finish;
+        stream.finish = finish;
+        // Ограничиваем зависание, если браузер приостановил аудиограф или пропало done.
+        stream.timer = setTimeout(() => finish({ ok: false }), 120000);
+      });
+      (async () => {
+        try {
+          if (info.format !== 'pcm16' || info.rate !== 24000) throw new Error('invalid format');
+          const ctx = await ensureAudioContext(false);
+          if (stream.closed || seq !== speechSeq) return;
+          if (!ctx || ctx.state !== 'running' || !ctx.createMediaStreamDestination) {
+            throw new Error('stream playback unavailable');
+          }
+          const destination = ctx.createMediaStreamDestination();
+          const el = new Audio();
+          el.hidden = true;
+          el.srcObject = destination.stream;
+          document.body.appendChild(el);
+          stream.destination = destination;
+          stream.ctx = ctx;
+          speaker.ctx = ctx;
+          speaker.el = el;
+          speaker.startedAt = performance.now();
+          stream.nextAt = ctx.currentTime + 0.1;
+          stream.ready = true;
+          const playback = el.play();
+          drainTtsStream(stream);
+          if (playback && playback.catch) playback.catch(() => {
+            if (!stream.closed) stream.finish({ ok: false });
+          });
+        } catch (error) {
+          console.warn('[tts] потоковое воспроизведение недоступно');
+          if (!stream.closed) stream.finish({ ok: false });
+        }
+      })();
+      return result;
+    }
+
+    function drainTtsStream(stream) {
+      if (!stream.ready || stream.closed) return;
+      try {
+        while (stream.queue.length) {
+          const bytes = stream.queue.shift();
+          stream.queuedBytes -= bytes.length;
+          const buffer = stream.ctx.createBuffer(1, bytes.length / 2, stream.rate);
+          const samples = buffer.getChannelData(0);
+          const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+          for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(i * 2, true) / 32768;
+          const source = stream.ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(stream.destination);
+          stream.nodes.add(source);
+          source.onended = () => {
+            stream.nodes.delete(source);
+            try { source.disconnect(); } catch { /* уже */ }
+            if (stream.done && !stream.nodes.size && !stream.queue.length && !stream.closed) {
+              stream.finish({ ok: stream.ok });
+            }
+          };
+          stream.nextAt = Math.max(stream.nextAt, stream.ctx.currentTime + 0.02);
+          source.start(stream.nextAt);
+          if (!stream.loggedStart) {
+            stream.loggedStart = true;
+            const latency = typeof voice !== 'undefined' && voice.latencies?.get(stream.latencyId);
+            if (latency) {
+              const now = performance.now();
+              const scheduledDelay = Math.max(0, (stream.nextAt - stream.ctx.currentTime) * 1000);
+              console.info('[latency] конец речи → запланированное начало аудио: '
+                + Math.round(now + scheduledDelay - latency.lastVoice) + ' мс (ход '
+                + latency.turn + ', оценка без задержки устройства)');
+              console.info('[latency] ожидание VAD: '
+                + Math.round(latency.endedAt - latency.lastVoice) + ' мс');
+              voice.latencies.delete(stream.latencyId);
+            }
+          }
+          stream.nextAt += buffer.duration;
+          if (stream.nextAt - stream.ctx.currentTime > 90) throw new Error('audio queue overflow');
+        }
+        if (stream.done && !stream.nodes.size && !stream.closed) stream.finish({ ok: stream.ok });
+      } catch (error) {
+        console.warn('[tts] некорректный аудиопоток');
+        if (!stream.closed) stream.finish({ ok: false });
+      }
+    }
+
+    function receiveTtsChunk(message) {
+      const stream = activeTtsStream;
+      if (!stream || stream.closed || stream.id !== message.id || stream.done) return;
+      try {
+        const raw = atob(message.audio);
+        if (!raw.length || raw.length % 2) throw new Error('invalid PCM');
+        if (stream.queuedBytes + raw.length > STREAM_MAX_PENDING_BYTES) throw new Error('overflow');
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        stream.queue.push(bytes);
+        stream.queuedBytes += bytes.length;
+        drainTtsStream(stream);
+      } catch (error) {
+        stream.finish({ ok: false });
+      }
+    }
+
+    function finishTtsStream(message) {
+      const stream = activeTtsStream;
+      if (!stream || stream.closed || stream.id !== message.id) return;
+      stream.done = true;
+      stream.ok = message.ok === true;
+      drainTtsStream(stream);
     }
 
     async function speak(reply, customLabel) {
