@@ -249,3 +249,25 @@ def test_debug_config_advertises_cloudru_voice_selection():
         cfg = client.get("/debug/config").json()
         assert set(cfg["tts_speakers"]) == set(CLOUDRU_VOICES)
         assert cfg["tts_speaker"] == "Bab-Freespeech"
+
+
+def test_deployed_revisions_are_from_build_metadata(tmp_path, monkeypatch):
+    import json
+
+    from assistant.api.routes import debug
+
+    metadata = tmp_path / 'build-info.json'
+    monkeypatch.setattr(debug, '_BUILD_INFO', metadata)
+    with _client() as client:
+        def revisions():
+            return client.get('/debug/config').json()['deployed_revisions']
+
+        assert revisions() == {'stand': None, 'author': None, 'source_clean': None}
+        metadata.write_text(json.dumps({'stand': 'a' * 40, 'author': 'b' * 40,
+                                        'source_clean': True}))
+        assert revisions() == {'stand': 'a' * 40, 'author': 'b' * 40, 'source_clean': True}
+        metadata.write_text(json.dumps({'stand': '<bad>', 'author': 'b' * 40,
+                                        'source_clean': False}))
+        assert revisions() == {'stand': None, 'author': 'b' * 40, 'source_clean': False}
+        metadata.write_text('{broken')
+        assert revisions() == {'stand': None, 'author': None, 'source_clean': None}

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Annotated, Any
@@ -181,6 +183,28 @@ async def index() -> HTMLResponse:
     )
 
 
+_BUILD_INFO = Path("/app/build-info.json")
+
+
+def deployed_revisions() -> dict[str, Any]:
+    """Метаданные образа, не актуальное состояние Git или удалённых веток."""
+    try:
+        data = json.loads(_BUILD_INFO.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("invalid build metadata")
+    except (OSError, ValueError, UnicodeError):
+        return {"stand": None, "author": None, "source_clean": None}
+    result: dict[str, Any] = {}
+    for name in ("stand", "author"):
+        value = data.get(name)
+        result[name] = (
+            value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value) else None
+        )
+    clean = data.get("source_clean")
+    result["source_clean"] = clean if type(clean) is bool else None
+    return result
+
+
 @router.get("/config", response_model=DebugConfig)
 async def config(container: ContainerDep) -> DebugConfig:
     settings = container.settings
@@ -211,6 +235,7 @@ async def config(container: ContainerDep) -> DebugConfig:
         tts_speakers=speakers,
         tts_speaker=speaker,
         ui_build=ui_build(),
+        deployed_revisions=deployed_revisions(),
     )
 
 

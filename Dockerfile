@@ -51,6 +51,13 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     fi && \
     rm -rf src
 
+# Метаданные относятся к образу и сохраняются при откате на него.
+# Если сборщик не передал SHA, приложение покажет «неизвестно».
+ARG DEPLOY_STAND_SHA=""
+ARG DEPLOY_AUTHOR_SHA=""
+ARG DEPLOY_SOURCE_CLEAN=""
+RUN python -c 'import json, os, re; sha=lambda s: s if re.fullmatch(r"[0-9a-f]{40}", s) else None; open("/app/build-info.json", "w").write(json.dumps({"stand": sha(os.environ["DEPLOY_STAND_SHA"]), "author": sha(os.environ["DEPLOY_AUTHOR_SHA"]), "source_clean": {"true": True, "false": False}.get(os.environ["DEPLOY_SOURCE_CLEAN"])}))'
+
 COPY data ./data
 COPY src ./src
 RUN pip install --no-deps --no-build-isolation .

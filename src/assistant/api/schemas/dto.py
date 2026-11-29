@@ -57,6 +57,7 @@ class DebugConfig(BaseModel):
     demo_phones: list[str]
     tts_speakers: list[str] = Field(default_factory=list)
     tts_speaker: str | None = None
+    deployed_revisions: dict[str, str | bool | None] = Field(default_factory=dict)
     ui_build: str = ""              # отпечаток статики стенда — видно, какая сборка открыта
 
 

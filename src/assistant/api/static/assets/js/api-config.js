@@ -124,7 +124,7 @@
     });
 
     async function loadConfig() {
-      app.cfg = await api('/debug/config');
+      app.cfg = await api('/debug/config', { cache: 'no-store' });
       ['dialog', 'asr', 'tts', 'llm', 'crm'].forEach((key) => {
         const el = $('#cfg-' + key);
         if (el) el.textContent = app.cfg[key] || '—';
@@ -132,6 +132,16 @@
       if ($('#cfg-asr') && app.cfg.asr_model) $('#cfg-asr').textContent += ' · ' + app.cfg.asr_model;
       if ($('#cfg-tts') && app.cfg.tts_model) $('#cfg-tts').textContent += ' · ' + app.cfg.tts_model;
       if ($('#cfg-llm') && app.cfg.llm_model) $('#cfg-llm').textContent += ' · ' + app.cfg.llm_model;
+      const revisions = app.cfg.deployed_revisions || {};
+      for (const name of ['stand', 'author']) {
+        const el = $('#cfg-' + name + '-sha');
+        const sha = revisions[name];
+        if (el) {
+          el.textContent = typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha)
+            ? sha.slice(0, 7) : 'неизвестно';
+          el.title = typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
+        }
+      }
       if (ui.cfgUiBuild) ui.cfgUiBuild.textContent = app.cfg.ui_build || '—';
       console.info('[ui] клиент ' + UI_BUILD + ', сборка ' + (app.cfg.ui_build || '?')
         + ' | tts:', app.cfg.tts, '| asr:', app.cfg.asr);
