@@ -288,9 +288,40 @@
       });
     }
 
+    function handleShortBargeResult(message) {
+      const candidate = voice.shortBargePending;
+      if (!candidate || candidate.id !== message.id || candidate.seq !== speechSeq
+          || candidate.ws !== voice.ws || !inCall() || app.ending || app.ended) return;
+      if (!message.accepted) {
+        voice.shortBargePending = null;
+        audioDebug('[barge short] не подтверждено ASR');
+        return;
+      }
+      candidate.committing = true;
+      if (!voiceSend({ t: 'short_barge_commit', id: candidate.id })) voice.shortBargePending = null;
+    }
+
+    function handleShortBargeCommitted(message) {
+      const candidate = voice.shortBargePending;
+      voice.shortBargePending = null;
+      if (!candidate || candidate.id !== message.id || !candidate.committing
+          || candidate.seq !== speechSeq || candidate.ws !== voice.ws
+          || !inCall() || app.ending || app.ended) return;
+      if (app.speaking) {
+        fadeInterruptionAtPause(150);
+        endSpeaking();
+      }
+      voice.generation++;
+      record('— Короткое перебивание: бот уступил');
+      setVoiceState('thinking');
+      console.info('[barge short] подтверждено ASR');
+    }
+
     function handleVoiceMessage(message) {
       switch (message.t) {
         case 'ready':
+          voice.shortBargeEnabled = message.short_barge_asr === true;
+          voice.shortBargePending = null;
           if (message.resumed) {
             setBusy(false);
             showStatus('');
@@ -399,6 +430,12 @@
           }
           break;
         }
+        case 'short_barge_result':
+          handleShortBargeResult(message);
+          break;
+        case 'short_barge_committed':
+          handleShortBargeCommitted(message);
+          break;
         case 'tts_chunk':
           receiveTtsChunk(message);
           break;

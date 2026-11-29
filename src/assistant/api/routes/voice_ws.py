@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import json
 import logging
+import re
 import time
 from collections.abc import Awaitable, Coroutine
 from typing import Any
@@ -88,6 +90,10 @@ class VoiceConnection:
         # сессию удаляем только когда звонок завершён по существу, а не когда
         # просто оборвался транспорт: иначе переподключение теряет диалог
         self.call_ended = False
+        self._short_task: asyncio.Task[Any] | None = None
+        self._short_candidate: tuple[str, str, int, int, float, int] | None = None
+        self._short_last_check = 0.0
+        self._short_epoch = 0
         self._last_timings: dict[str, int] = {}
         self._last_reply_turn: int | None = None
 
@@ -274,7 +280,8 @@ class VoiceConnection:
         await self.send({"t": "ended", "reason": "transfer" if reply.transfer else "end_call"})
 
     async def handle_start(self, phone: str) -> None:
-        await self.send({"t": "ready", "call_id": self.session.call_id})
+        await self.send({"t": "ready", "call_id": self.session.call_id,
+                         "short_barge_asr": self.container.settings.short_barge_asr})
         generation = self.session.generation
         await self.send_state(VoiceState.thinking)
 
@@ -323,7 +330,8 @@ class VoiceConnection:
 
     async def handle_resume(self) -> None:
         """Переподключение к живой сессии: приветствие повторять не нужно."""
-        await self.send({"t": "ready", "call_id": self.session.call_id, "resumed": True})
+        await self.send({"t": "ready", "call_id": self.session.call_id, "resumed": True,
+                         "short_barge_asr": self.container.settings.short_barge_asr})
         await self.send_state(VoiceState.listening)
         log.info("ws call %s resumed", self.session.call_id)
 
@@ -493,6 +501,55 @@ class VoiceConnection:
             text=heard, asr_ms=asr_ms, emit_asr=True, latency_id=latency_id,
         ))
 
+    async def _check_short_barge(self, candidate_id: str, pcm: bytes, turn: int,
+                                 generation: int, epoch: int) -> None:
+        """Проверка изолирована от основного ASR и не отменяет действующий ход."""
+        started = time.perf_counter()
+        stream: CloudRuStreamSession | None = None
+        try:
+            settings = self.container.settings
+            if settings.cloudru_streaming_asr:
+                if settings.asr_adapter != "cloudru" or settings.asr_sample_rate != 16000:
+                    raise AsrError("ASR unavailable")
+                stream = CloudRuStreamSession(
+                    base=settings.fm_base_url, key=settings.fm_api_key,
+                    model=settings.cloudru_streaming_asr_model,
+                    timeout=min(settings.speech_timeout or 10.0, 3.0),
+                )
+                stream.feed(pcm)
+                heard = await asyncio.wait_for(self._recognize(pcm, stream), timeout=3.0)
+            else:
+                heard = await asyncio.wait_for(self._recognize(pcm, None), timeout=3.0)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning("short barge ASR unavailable")
+            await self.send({"t": "short_barge_result", "id": candidate_id, "accepted": False})
+            return
+        finally:
+            if stream is not None:
+                stream.cancel()
+        # Одни поддакивания не прерывают; другие осмысленные реплики передаём агенту.
+        normalized = re.sub(r"^[\s.,!?…—-]+|[\s.,!?…—-]+$", "", heard.casefold())
+        words = re.findall(r"[а-яёa-z0-9]+", normalized)
+        accepted = bool(words) and not all(word in {"ага", "угу"} for word in words)
+        if (self.closed or self.call_ended or self.session.is_stale(generation)
+                or self._short_epoch != epoch or self.session.turn != turn
+                or self._last_reply_turn != turn):
+            return
+        if accepted:
+            elapsed = int((time.perf_counter() - started) * 1000)
+            self._short_candidate = (candidate_id, normalized, turn, generation,
+                                     time.monotonic(), elapsed)
+        await self.send({"t": "short_barge_result", "id": candidate_id, "accepted": accepted})
+
+    def _invalidate_short_barge(self) -> None:
+        self._short_epoch += 1
+        self._short_candidate = None
+        if self._short_task and not self._short_task.done():
+            self._short_task.cancel()
+        self._short_task = None
+
     # ---------- разбор входящих ----------
 
     def spawn(self, coro: Coroutine[Any, Any, None]) -> asyncio.Task[Any]:
@@ -546,7 +603,48 @@ class VoiceConnection:
     async def handle_event(self, event: dict[str, Any]) -> bool:
         """Обрабатывает JSON-событие. False — соединение пора закрывать."""
         kind = str(event.get("t", ""))
+        if kind == "short_barge_check" and self.container.settings.short_barge_asr:
+            now = time.monotonic()
+            candidate_id, audio, turn = event.get("id"), event.get("audio"), event.get("turn")
+            if (not isinstance(candidate_id, str)
+                    or not re.fullmatch(r"[0-9a-f]{1,32}", candidate_id)
+                    or type(turn) is not int or turn != self.session.turn
+                    or turn != self._last_reply_turn or self.call_ended
+                    or not isinstance(audio, str) or len(audio) > 175000
+                    or now - self._short_last_check < 0.25):
+                return True
+            try:
+                pcm = base64.b64decode(audio, validate=True)
+            except (binascii.Error, ValueError):
+                return True
+            if not 3200 <= len(pcm) <= 128000 or len(pcm) % 2:
+                return True
+            self._invalidate_short_barge()
+            self._short_last_check = now
+            self._short_task = self.spawn(self._check_short_barge(
+                candidate_id, pcm, turn, self.session.generation, self._short_epoch,
+            ))
+            return True
+        if kind == "short_barge_commit" and self.container.settings.short_barge_asr:
+            candidate, self._short_candidate = self._short_candidate, None
+            if candidate is None:
+                return True
+            cid, text, turn, generation, started, elapsed = candidate
+            if (event.get("id") != cid or time.monotonic() - started > 2
+                    or self.closed or self.call_ended or self.session.is_stale(generation)
+                    or turn != self.session.turn or turn != self._last_reply_turn):
+                return True
+            self.container.journal(self.session.call_id, "barge", turn=turn,
+                                   candidate_reply_turn=turn, candidate_basis="short_asr")
+            self.session.barge()
+            self._cancel_turn()
+            self.session.drop_audio()
+            self._drop_asr_stream()
+            await self.send({"t": "short_barge_committed", "id": cid, "turn": turn})
+            self.start_turn(self.handle_utterance(text=text, asr_ms=elapsed, emit_asr=True))
+            return True
         if kind == "barge":
+            self._invalidate_short_barge()
             played = event.get("played_ms")
             self.container.journal(
                 self.session.call_id, "barge", turn=self.session.turn,
@@ -568,6 +666,7 @@ class VoiceConnection:
             await self.send(ack)
             return True
         if kind in ("speech_start", "abort"):
+            self._invalidate_short_barge()
             if kind == "abort":
                 self.container.journal(self.session.call_id, "abort", turn=self.session.turn)
                 self._cancel_pre_asr()
@@ -614,6 +713,7 @@ class VoiceConnection:
                 self.start_turn(self.handle_utterance(latency_id=latency_id))
             return True
         if kind == "text":
+            self._invalidate_short_barge()
             self._drop_asr_stream()
             self._cancel_pre_asr()
             self.session.drop_audio()

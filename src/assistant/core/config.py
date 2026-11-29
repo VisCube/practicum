@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     # Cloud.ru: Foundation Models, Managed RAG и IAM
     fm_api_key: str = ""
     fm_base_url: str = "https://foundation-models.api.cloud.ru/v1"
+    short_barge_asr: bool = False  # распознавать короткую вставку во время ответа
     cloudru_streaming_tts: bool = False  # экспериментальный потоковый ответ в WS
     cloudru_tts_model: str = "GigaChat/SaluteSpeech"
     cloudru_tts_voice: str = "Bab-Freespeech"

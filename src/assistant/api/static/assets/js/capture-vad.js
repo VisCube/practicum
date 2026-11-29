@@ -67,7 +67,7 @@
     };
 
     const vad = {
-      endpointMs: Number(localStorage.getItem('vadEndpointMs') || 700),
+      endpointMs: Number(localStorage.getItem('vadEndpointMs') || 500),
     };
 
     let captureEpoch = 0;
@@ -706,13 +706,24 @@
               : ' | удержано ' + Math.round(micStream.bargeMs || 0) + '/' + SOFT_BARGE_HOLD_WEAK_MS + ' мс')
             + ' | аудио ' + (audioCtx ? audioCtx.state : '—'));
         }
+        if (voice.shortBargeEnabled) {
+          trackShortBarge(rms, weak, now, frameMs, calibrating);
+          return;
+        }
         if (speaker.ducked) {
           if (rms > weak) {
             micStream.duckMs = (micStream.duckMs || 0) + frameMs;
             micStream.lastDuckVoiceAt = now;
+          } else if (voice.shortBargeEnabled && micStream.lastDuckVoiceAt
+                     && now - micStream.lastDuckVoiceAt >= 200) {
+            // Раздельные короткие вставки не складываются в длинную фразу.
+            micStream.duckMs = 0;
           }
-          const commitMs = speaker.duckEarly ? DUCK_EARLY_COMMIT_MS
-            : speaker.volumeLocked ? DUCK_COMMIT_FAST_MS : DUCK_COMMIT_MS;
+          // В режиме коротких вставок длительная речь уже удержана до duck;
+          // подтверждаем её ещё 200 мс, не затягивая обычное перебивание.
+          const commitMs = voice.shortBargeEnabled ? SOFT_BARGE_HOLD_MS
+            : speaker.duckEarly ? DUCK_EARLY_COMMIT_MS
+              : speaker.volumeLocked ? DUCK_COMMIT_FAST_MS : DUCK_COMMIT_MS;
           if (micStream.duckMs >= commitMs) {
             micStream.duckMs = 0;
             softBarge();
@@ -726,13 +737,17 @@
           micStream.bargeMs = (micStream.bargeMs || 0) + frameMs;
           micStream.lastBargeAt = now;
           if (earlyVoice || rms > strong) micStream.bargeStrongMs = (micStream.bargeStrongMs || 0) + frameMs;
-        } else if (now - (micStream.lastBargeAt || 0) > BARGE_GAP_MS) {
+        } else if (now - (micStream.lastBargeAt || 0)
+                   > (voice.shortBargeEnabled ? 180 : BARGE_GAP_MS)) {
           micStream.bargeMs = 0;
           micStream.bargeStrongMs = 0;
           micStream.earlyBarge = false;
         }
-        if (micStream.bargeStrongMs >= SOFT_BARGE_HOLD_MS
-            || micStream.bargeMs >= SOFT_BARGE_HOLD_WEAK_MS) {
+        // При включённой проверке коротких вставок сначала дожидаемся более
+        // длинной речи: короткое поддакивание не должно даже приглушать бота.
+        const holdStrong = voice.shortBargeEnabled ? DUCK_COMMIT_MS : SOFT_BARGE_HOLD_MS;
+        const holdWeak = voice.shortBargeEnabled ? DUCK_COMMIT_MS : SOFT_BARGE_HOLD_WEAK_MS;
+        if (micStream.bargeStrongMs >= holdStrong || micStream.bargeMs >= holdWeak) {
           const wasEarly = Boolean(micStream.earlyBarge);
           micStream.earlyBarge = false;
           micStream.bargeMs = 0;
@@ -742,7 +757,7 @@
             audioDebug('[barge] до конца ответа ' + Math.round(left) + ' мс — не перебиваю');
             return;
           }
-          if (now < (micStream.duckCooldownUntil || 0)) {
+          if (!voice.shortBargeEnabled && now < (micStream.duckCooldownUntil || 0)) {
             audioDebug('[barge] речь продолжается после короткой вставки — уступаю');
             softBarge();
             return;
@@ -759,6 +774,11 @@
       // только на тихом фоне — иначе множитель *2.2 разгоняет порог сам от себя.
       const speechThr = Math.max(THRESHOLD_SPEECH, Math.min(FLOOR_MAX, micStream.floor) * 2.2);
       const voiced = rms > speechThr;
+      // Слово могло закончиться незадолго до конца аудио бота: завершаем
+      // проверку по тишине, даже если воспроизведение уже закончилось.
+      if (!voiced && voice.shortBargeEnabled && micStream.shortCandidate) {
+        trackShortBarge(rms, speechThr, now, frameMs, false);
+      }
       if (rms < micStream.floor) {
         micStream.floor = micStream.floor * 0.85 + rms * 0.15;
       } else if (!voiced && !micStream.streaming && rms < THRESHOLD_SPEECH * 1.2) {
@@ -778,10 +798,63 @@
       if (now - (micStream.lastVoiceAt || 0) > 400) micStream.voicedMs = 0;
     }
 
+    // Проверяем завершённую вставку ASR до перебивания. Длительная речь
+    // остаётся обычным barge, не дожидаясь конца реплики.
+    function trackShortBarge(rms, threshold, now, frameMs, calibrating) {
+      if (!voice.ready || app.ending || app.ended) return;
+      let candidate = micStream.shortCandidate;
+      if (candidate && candidate.seq !== speechSeq) candidate = micStream.shortCandidate = null;
+      const voiced = rms > (calibrating ? Math.max(threshold, BARGE_EARLY_THRESHOLD) : threshold);
+      if (voiced) {
+        if (!candidate) {
+          voice.shortBargePending = null;
+          const prior = [];
+          let n = 0;
+          for (let i = micStream.preroll.length - 1; i >= 0 && n < 4800; i--) {
+            prior.unshift(micStream.preroll[i]);
+            n += micStream.preroll[i].byteLength;
+          }
+          candidate = micStream.shortCandidate = { seq: speechSeq, voiced: 0, continuous: 0,
+            last: now, chunks: prior, bytes: n };
+        }
+        if (now - candidate.last >= 180) candidate.continuous = 0;
+        candidate.voiced += frameMs;
+        candidate.continuous += frameMs;
+        candidate.last = now;
+        if (candidate.continuous >= 1500) {
+          micStream.shortCandidate = null;
+          voice.shortBargePending = null;
+          softBarge();
+        }
+        return;
+      }
+      if (!candidate || now - candidate.last < 300) return;
+      micStream.shortCandidate = null;
+      if (candidate.voiced < 65 || !voice.ws || candidate.bytes < 3200 || candidate.bytes > 128000) return;
+      const data = new Uint8Array(candidate.bytes);
+      let offset = 0;
+      for (const part of candidate.chunks) {
+        data.set(new Uint8Array(part.buffer, part.byteOffset, part.byteLength), offset);
+        offset += part.byteLength;
+      }
+      let binary = '';
+      for (let i = 0; i < data.length; i++) binary += String.fromCharCode(data[i]);
+      const id = (++micStream.shortId || (micStream.shortId = 1)).toString(16);
+      const pending = { id, seq: speechSeq, ws: voice.ws };
+      voice.shortBargePending = pending;
+      if (!voiceSend({ t: 'short_barge_check', id, turn: voice.turn, audio: btoa(binary) })) {
+        voice.shortBargePending = null;
+        return;
+      }
+      audioDebug('[barge short] проверка ASR');
+      setTimeout(() => { if (voice.shortBargePending === pending) voice.shortBargePending = null; }, 4000);
+    }
+
     function pushPreroll(chunk) {
       micStream.preroll.push(chunk);
       micStream.prerollBytes += chunk.byteLength;
-      const limitMs = speaker.ducked ? PREROLL_DUCK_MS : PREROLL_MS;
+      const limitMs = voice.shortBargeEnabled && app.speaking ? 4500
+        : speaker.ducked ? PREROLL_DUCK_MS : PREROLL_MS;
       const limitBytes = limitMs * SAMPLE_RATE * 2 / 1000;
       while (micStream.prerollBytes > limitBytes && micStream.preroll.length > 0) {
         micStream.prerollBytes -= micStream.preroll.shift().byteLength;
@@ -808,6 +881,8 @@
 
     function startUtterance() {
       if (performance.now() < micStream.sendBlockedUntil) return;
+      voice.shortBargePending = null;
+      micStream.shortCandidate = null;
       const now = Date.now();
       if (!voiceSend({ t: 'speech_start', at: now })) {
         failAudioSend('Не удалось начать передачу речи', false);
@@ -874,6 +949,16 @@
     function onAudioFrame(frame) {
       if (!micListening() || performance.now() < micStream.sendBlockedUntil) return;
       const chunk = floatToInt16(frame);
+      const candidate = micStream.shortCandidate;
+      if (voice.shortBargeEnabled && candidate && candidate.seq === speechSeq) {
+        candidate.chunks.push(chunk);
+        candidate.bytes += chunk.byteLength;
+        if (candidate.bytes > 128000) {
+          micStream.shortCandidate = null;
+          voice.shortBargePending = null;
+          audioDebug('[barge short] слишком длинный кандидат: отброшен');
+        }
+      }
       if (micStream.streaming) {
         if (!voiceSendBytes(chunk)) {
           failAudioSend(voice.audioSendError, true);

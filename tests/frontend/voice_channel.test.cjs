@@ -660,3 +660,190 @@ test('RAG timing console output contains only duration and turn', () => {
   context.logRagTiming({ name: 'get_ticket', duration_ms: 200 }, 3);
   assert.deepEqual(logs, ['[rag] поиск в базе знаний: 123 мс (ход 3)']);
 });
+
+test('short interruption sends isolated candidate only after short voice and silence', () => {
+  const sent = [];
+  const timeout = [];
+  const voice = { shortBargeEnabled: true, ready: true, ws: {}, turn: 4 };
+  const micStream = { preroll: [new Int16Array(8000)] };
+  const context = vm.createContext({
+    voice, micStream, app: { ending: false, ended: false }, speechSeq: 7,
+    Uint8Array, btoa: raw => Buffer.from(raw, 'binary').toString('base64'),
+    voiceSend: msg => { sent.push(msg); return true; }, audioDebug() {},
+    setTimeout: cb => { timeout.push(cb); },
+  });
+  vm.runInContext(section('    function trackShortBarge(', '    function pushPreroll('), context);
+  context.trackShortBarge(.03, .014, 1000, 43, false);
+  context.trackShortBarge(.03, .014, 1043, 43, false);
+  context.trackShortBarge(0, .014, 1345, 43, false);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].t, 'short_barge_check');
+  assert.equal(sent[0].turn, 4);
+  assert.equal(Buffer.from(sent[0].audio, 'base64').length, 16000);
+  assert.equal(voice.shortBargePending.seq, 7);
+  context.trackShortBarge(.03, .014, 1400, 43, false);
+  assert.equal(voice.shortBargePending, null, 'new speech invalidates pending recognition');
+  timeout.forEach(fn => fn());
+});
+
+test('sustained speech uses regular barge after 1500 ms', () => {
+  let interrupts = 0;
+  const voice = { shortBargeEnabled: true, ready: true, ws: {}, turn: 0 };
+  const micStream = { preroll: [new Int16Array(2400)] };
+  const context = vm.createContext({
+    voice, micStream, app: { ending: false }, speechSeq: 2, Uint8Array,
+    voiceSend() {}, audioDebug() {}, softBarge: () => { interrupts++; },
+  });
+  vm.runInContext(section('    function trackShortBarge(', '    function pushPreroll('), context);
+  for (let i = 0; i < 14; i++) context.trackShortBarge(.03, .014, 1000 + i * 100, 100, false);
+  assert.equal(interrupts, 0);
+  context.trackShortBarge(.03, .014, 2400, 100, false);
+  assert.equal(interrupts, 1);
+  assert.equal(micStream.shortCandidate, null);
+});
+
+test('short barge fades only after accepted result and server commit', () => {
+  const ws = {};
+  const voice = { ws, generation: 0, shortBargePending: { id: 'a', seq: 4, ws } };
+  const events = [];
+  const context = vm.createContext({
+    voice, speechSeq: 4, app: { speaking: true, ending: false, ended: false },
+    voiceSend: x => { events.push(x.t); return true; }, audioDebug() {}, console,
+    inCall: () => true,
+    fadeInterruptionAtPause: () => events.push('fade'),
+    endSpeaking: () => events.push('end'), record() {}, setVoiceState: () => {},
+  });
+  vm.runInContext(section('    function handleShortBargeResult(', '    function handleVoiceMessage('), context);
+  context.handleShortBargeResult({ id: 'a', accepted: false });
+  assert.deepEqual(events, []);
+  voice.shortBargePending = { id: 'b', seq: 4, ws };
+  context.handleShortBargeResult({ id: 'b', accepted: true });
+  assert.deepEqual(events, ['short_barge_commit']);
+  context.handleShortBargeCommitted({ id: 'b' });
+  assert.deepEqual(events, ['short_barge_commit', 'fade', 'end']);
+  assert.equal(voice.generation, 1);
+  voice.shortBargePending = { id: 'old', seq: 3, ws, committing: true };
+  context.handleShortBargeCommitted({ id: 'old' });
+  assert.equal(events.length, 3);
+});
+
+function repeatedBargeHarness(enabled) {
+  let now = 2000, duckCount = 0, commits = 0, resumes = 0;
+  const voice = { shortBargeEnabled: enabled, ready: true };
+  const speaker = { el: { paused: false, currentTime: 1 }, ducked: false };
+  const micStream = { openedAt: 0, floorAt: 1, echoFloor: .002, cal: [], diagAt: 2000,
+    lastLevelAt: 0, lastBargeAt: 0, bargeMs: 0, bargeStrongMs: 0, duckMs: 0 };
+  const context = vm.createContext({
+    voice, speaker, micStream, speechSeq: 0, app: { speaking: true }, audioCtx: { state: 'running' },
+    UI_BUILD: 'test', performance: { now: () => now }, Date: { now: () => now },
+    MIC_SETTLE_MS: 450, SOFT_BARGE_CALIB_MS: 600, BARGE_EARLY_THRESHOLD: .025,
+    BARGE_MIN_THRESHOLD: .014, BARGE_WEAK_MIN_THRESHOLD: .011, BARGE_ECHO_FACTOR: 2.5,
+    BARGE_WEAK_ECHO_FACTOR: 1.5, SOFT_BARGE_HOLD_MS: 200, SOFT_BARGE_HOLD_WEAK_MS: 350,
+    BARGE_GAP_MS: 250, BARGE_TAIL_MS: 300, DUCK_EARLY_COMMIT_MS: 250,
+    DUCK_COMMIT_FAST_MS: 300, DUCK_COMMIT_MS: 500, DUCK_SILENCE_MS: 350,
+    micListening: () => true, audioDebug() {}, trackShortBarge() {}, speechRemainingMs: () => null,
+    percentileOf: () => .002,
+    duckSpeech: () => { duckCount++; speaker.ducked = true; speaker.duckStartedAt = now; micStream.lastDuckVoiceAt = now; micStream.duckMs = 0; return true; },
+    unduckSpeech: () => { resumes++; speaker.ducked = false; micStream.duckMs = 0; micStream.duckCooldownUntil = now + 700; },
+    softBarge: () => { commits++; },
+  });
+  vm.runInContext(section('    function onMicLevel(', '    // Проверяем завершённую вставку ASR до перебивания.'), context);
+  return { level(rms, duration) { now += duration; context.onMicLevel(rms, duration); },
+    get commits() { return commits; }, get ducks() { return duckCount; },
+    get resumes() { return resumes; }, micStream, speaker };
+}
+
+test('short-ASR mode delegates voice to ASR detector without immediately ducking', () => {
+  const x = repeatedBargeHarness(true);
+  for (let i = 0; i < 8; i++) x.level(.03, 100);
+  assert.equal(x.ducks, 0);
+  assert.equal(x.commits, 0);
+});
+
+test('short-ASR off preserves original fast retry', () => {
+  const x = repeatedBargeHarness(false);
+  x.level(.03, 100); x.level(.03, 100); x.level(0, 400);
+  x.level(.03, 100); x.level(.03, 100);
+  assert.equal(x.commits, 1);
+});
+
+test('short ASR response arriving after playback still commits without fading old audio', () => {
+  const ws = {};
+  const voice = { ws, generation: 0, shortBargePending: { id: 'a', seq: 4, ws } };
+  const events = [];
+  const context = vm.createContext({
+    voice, speechSeq: 4, app: { speaking: false, ending: false, ended: false },
+    inCall: () => true, voiceSend: x => { events.push(x.t); return true; },
+    audioDebug() {}, console, fadeInterruptionAtPause: () => events.push('fade'),
+    endSpeaking: () => events.push('end'), record() {}, setVoiceState: () => {},
+  });
+  vm.runInContext(section('    function handleShortBargeResult(', '    function handleVoiceMessage('), context);
+  context.handleShortBargeResult({ id: 'a', accepted: true });
+  context.handleShortBargeCommitted({ id: 'a' });
+  assert.deepEqual(events, ['short_barge_commit']);
+});
+
+test('candidate contains the first voice frame and waits for silence', () => {
+  const sent = [];
+  const voice = { shortBargeEnabled: true, ready: true, ws: {}, turn: 4 };
+  const micStream = { preroll: [new Int16Array(800)], prerollBytes: 1600, streaming: false,
+    sendBlockedUntil: 0 };
+  const context = vm.createContext({
+    voice, micStream, app: { speaking: true, ending: false }, speechSeq: 9,
+    speaker: { ducked: false }, SAMPLE_RATE: 16000, PREROLL_MS: 650, PREROLL_DUCK_MS: 1500,
+    Uint8Array, btoa: raw => Buffer.from(raw, 'binary').toString('base64'),
+    voiceSend: msg => { sent.push(msg); return true; }, audioDebug() {}, setTimeout() {},
+    performance: { now: () => 0 }, micListening: () => true,
+    floatToInt16: frame => frame,
+  });
+  vm.runInContext(section('    function trackShortBarge(', '    // Если потеряли хотя бы один фрейм'), context);
+  vm.runInContext(section('    function onAudioFrame(', '    /* =========================================================\n       Композер'), context);
+  const frame = new Int16Array(640); frame.fill(123);
+  context.trackShortBarge(.03, .014, 1000, 40, false); context.onAudioFrame(frame);
+  context.trackShortBarge(.03, .014, 1040, 40, false); context.onAudioFrame(frame);
+  assert.equal(sent.length, 0);
+  for (let i = 0; i < 7; i++) {
+    context.trackShortBarge(0, .014, 1080 + i * 40, 40, false);
+    context.onAudioFrame(new Int16Array(640));
+  }
+  assert.equal(sent.length, 0);
+  context.trackShortBarge(0, .014, 1360, 40, false);
+  assert.equal(sent.length, 1);
+  const bytes = Buffer.from(sent[0].audio, 'base64');
+  assert.equal(bytes.readInt16LE(1600), 123, 'first voice frame survived');
+});
+
+test('separate repeated backchannels do not accumulate into long-barge threshold', () => {
+  let interrupts = 0;
+  const voice = { shortBargeEnabled: true, ready: true, ws: {}, turn: 0 };
+  const micStream = { preroll: [new Int16Array(2400)] };
+  const context = vm.createContext({
+    voice, micStream, app: { ending: false }, speechSeq: 1, Uint8Array,
+    voiceSend() { return true; }, audioDebug() {}, softBarge: () => { interrupts++; },
+    btoa: x => Buffer.from(x, 'binary').toString('base64'), setTimeout() {},
+  });
+  vm.runInContext(section('    function trackShortBarge(', '    function pushPreroll('), context);
+  let now = 1000;
+  for (let phrase = 0; phrase < 4; phrase++) {
+    for (let frame = 0; frame < 4; frame++) {
+      now += 100; context.trackShortBarge(.03, .014, now, 100, false);
+    }
+    now += 200; context.trackShortBarge(0, .014, now, 100, false);
+  }
+  assert.equal(interrupts, 0);
+  assert.ok(micStream.shortCandidate);
+});
+
+test('deployment menu displays two shortened valid SHAs safely', () => {
+  const elements = Object.fromEntries(['stand-sha', 'author-sha'].map(
+    name => ['#cfg-' + name, { textContent: '', title: '' }]));
+  const app = { cfg: { deployed_revisions: { stand: 'a'.repeat(40), author: 'b'.repeat(40) } } };
+  const context = vm.createContext({ app, $: id => elements[id] });
+  vm.runInContext(section('      const revisions = app.cfg.deployed_revisions', '      if (ui.cfgUiBuild)'), context);
+  assert.equal(elements['#cfg-stand-sha'].textContent, 'aaaaaaa');
+  assert.equal(elements['#cfg-author-sha'].title, 'b'.repeat(40));
+  app.cfg.deployed_revisions = { stand: '<invalid>' };
+  vm.runInContext('(function(){' + section('      const revisions = app.cfg.deployed_revisions', '      if (ui.cfgUiBuild)') + '})()', context);
+  assert.equal(elements['#cfg-stand-sha'].textContent, 'неизвестно');
+  assert.equal(elements['#cfg-stand-sha'].title, '');
+});

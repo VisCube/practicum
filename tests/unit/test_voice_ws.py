@@ -510,3 +510,230 @@ def test_audio_latency_id_is_carried_from_asr_to_reply() -> None:
                 messages.append(_recv(ws))
             assert next(m for m in messages if m["t"] == "asr")["latency_id"] == 42
             assert messages[-1]["latency_id"] == 42
+
+
+def test_short_barge_requires_asr_confirmation_and_commits_once() -> None:
+    import base64
+
+    class Recognizer:
+        async def transcribe(self, audio: Any) -> str:
+            assert audio.mime == 'audio/pcm'
+            return 'Да.'
+
+    with _client(short_barge_asr=True) as client:
+        _container(client).asr = Recognizer()  # type: ignore[assignment]
+        with client.websocket_connect('/ws/call') as ws:
+            assert _start(ws)['short_barge_asr'] is True
+            _drain_greeting(ws)
+            ws.send_text(json.dumps({
+                't': 'short_barge_check', 'id': 'a1', 'turn': 0,
+                'audio': base64.b64encode(PCM_100MS * 3).decode(),
+            }))
+            result = _recv(ws)
+            assert result == {'t': 'short_barge_result', 'id': 'a1', 'accepted': True}
+            ws.send_text(json.dumps({'t': 'short_barge_commit', 'id': 'a1'}))
+            assert _recv(ws) == {'t': 'short_barge_committed', 'id': 'a1', 'turn': 0}
+            found_asr = False
+            while True:
+                msg = _recv(ws)
+                if msg['t'] == 'asr':
+                    found_asr = True
+                    assert msg['text'] == 'да'
+                if msg['t'] == 'reply':
+                    assert found_asr and msg['turn'] == 1
+                    break
+
+
+def test_short_barge_does_not_accept_empty_recognition() -> None:
+    import base64
+
+    class Recognizer:
+        async def transcribe(self, audio: Any) -> str:
+            return ''
+
+    with _client(short_barge_asr=True) as client:
+        _container(client).asr = Recognizer()  # type: ignore[assignment]
+        with client.websocket_connect('/ws/call') as ws:
+            _start(ws)
+            _drain_greeting(ws)
+            ws.send_text(json.dumps({
+                't': 'short_barge_check', 'id': 'b', 'turn': 0,
+                'audio': base64.b64encode(PCM_100MS * 3).decode(),
+            }))
+            assert _recv(ws) == {'t': 'short_barge_result', 'id': 'b', 'accepted': False}
+            ws.send_text(json.dumps({'t': 'short_barge_commit', 'id': 'b'}))
+            ws.send_text(json.dumps({'t': 'ping'}))
+            assert _recv(ws)['t'] == 'pong'
+
+
+def test_short_barge_streaming_asr_never_switches_to_nonstreaming(monkeypatch: Any) -> None:
+    from types import SimpleNamespace
+
+    import assistant.api.routes.voice_ws as route
+
+    class Stream:
+        def __init__(self, **kwargs: Any) -> None:
+            self.data = b''
+        def feed(self, pcm: bytes) -> None:
+            self.data += pcm
+        def cancel(self) -> None:
+            pass
+
+    class Socket:
+        async def send_text(self, payload: str) -> None:
+            messages.append(json.loads(payload))
+
+    async def run() -> None:
+        settings = SimpleNamespace(
+            cloudru_streaming_asr=True, asr_adapter='cloudru', asr_sample_rate=16000,
+            fm_base_url='https://example.com', fm_api_key='key',
+            cloudru_streaming_asr_model='model', speech_timeout=2,
+        )
+        session = VoiceSession(call_id='x', phone=KNOWN)
+        connection = VoiceConnection(Socket(), SimpleNamespace(settings=settings), session)  # type: ignore[arg-type]
+        connection._last_reply_turn = 0
+
+        async def recognize(pcm: bytes, stream: Any) -> str:
+            assert isinstance(stream, Stream) and stream.data == pcm
+            return 'да'
+
+        connection._recognize = recognize  # type: ignore[method-assign]
+        await connection._check_short_barge('f', PCM_100MS, 0, 0, 0)
+        assert messages == [{'t': 'short_barge_result', 'id': 'f', 'accepted': True}]
+
+    messages: list[dict[str, Any]] = []
+    monkeypatch.setattr(route, 'CloudRuStreamSession', Stream)
+    asyncio.run(run())
+
+
+def test_short_barge_pending_check_is_cancelled_by_new_speech() -> None:
+    import base64
+    import threading
+
+    gate = threading.Event()
+    started = threading.Event()
+
+    class Recognizer:
+        async def transcribe(self, audio: Any) -> str:
+            started.set()
+            await asyncio.to_thread(gate.wait, 2)
+            return 'да'
+
+    with _client(short_barge_asr=True) as client:
+        _container(client).asr = Recognizer()  # type: ignore[assignment]
+        try:
+            with client.websocket_connect('/ws/call') as ws:
+                _start(ws)
+                _drain_greeting(ws)
+                ws.send_text(json.dumps({
+                    't': 'short_barge_check', 'id': 'd', 'turn': 0,
+                    'audio': base64.b64encode(PCM_100MS * 3).decode(),
+                }))
+                assert started.wait(1)
+                ws.send_text(json.dumps({'t': 'speech_start'}))
+                ws.send_text(json.dumps({'t': 'ping'}))
+                gate.set()
+                while True:
+                    message = _recv(ws)
+                    assert message['t'] != 'short_barge_result'
+                    if message['t'] == 'pong':
+                        break
+        finally:
+            gate.set()
+
+
+def test_confirmed_short_candidate_is_invalid_after_regular_barge() -> None:
+    import base64
+
+    class Recognizer:
+        async def transcribe(self, audio: Any) -> str:
+            return 'да'
+
+    with _client(short_barge_asr=True) as client:
+        _container(client).asr = Recognizer()  # type: ignore[assignment]
+        with client.websocket_connect('/ws/call') as ws:
+            _start(ws)
+            _drain_greeting(ws)
+            ws.send_text(json.dumps({
+                't': 'short_barge_check', 'id': 'c', 'turn': 0,
+                'audio': base64.b64encode(PCM_100MS * 3).decode(),
+            }))
+            assert _recv(ws)['accepted'] is True
+            ws.send_text(json.dumps({'t': 'barge'}))
+            assert _recv(ws)['t'] == 'barge_ack'
+            ws.send_text(json.dumps({'t': 'short_barge_commit', 'id': 'c'}))
+            ws.send_text(json.dumps({'t': 'ping'}))
+            assert _recv(ws)['t'] == 'pong'
+
+
+def test_short_barge_ignores_backchannels_but_accepts_yes_and_no() -> None:
+    import base64
+
+    class Recognizer:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        async def transcribe(self, audio: Any) -> str:
+            return self.text
+
+    for text, expected in [('угу', False), ('Ага!', False), ('да', True), ('Нет.', True)]:
+        with _client(short_barge_asr=True) as client:
+            _container(client).asr = Recognizer(text)  # type: ignore[assignment]
+            with client.websocket_connect('/ws/call') as ws:
+                _start(ws)
+                _drain_greeting(ws)
+                ws.send_text(json.dumps({
+                    't': 'short_barge_check', 'id': 'a', 'turn': 0,
+                    'audio': base64.b64encode(PCM_100MS * 3).decode(),
+                }))
+                result = _recv(ws)
+                assert result == {'t': 'short_barge_result', 'id': 'a', 'accepted': expected}
+
+
+def test_ugu_after_bot_finishes_remains_normal_asr_utterance() -> None:
+    class Recognizer:
+        async def transcribe(self, audio: Any) -> str:
+            return 'угу'
+
+    with _client(short_barge_asr=True) as client:
+        _container(client).asr = Recognizer()  # type: ignore[assignment]
+        with client.websocket_connect('/ws/call') as ws:
+            _start(ws)
+            _drain_greeting(ws)
+            ws.send_text(json.dumps({'t': 'speech_start'}))
+            ws.send_bytes(PCM_100MS * 4)
+            ws.send_text(json.dumps({'t': 'utterance_end'}))
+            seen_asr = False
+            while True:
+                msg = _recv(ws)
+                if msg['t'] == 'asr':
+                    assert msg['text'] == 'угу'
+                    seen_asr = True
+                if msg['t'] == 'reply':
+                    assert seen_asr
+                    break
+
+
+def test_asr_barge_distinguishes_repeated_backchannels_from_real_words() -> None:
+    import base64
+
+    class Recognizer:
+        def __init__(self, text: str) -> None:
+            self.text = text
+        async def transcribe(self, audio: Any) -> str:
+            return self.text
+
+    for text, allowed in [
+        ('угу, ага', False), ('АГА!', False), ('нет', True),
+        ('да, подождите', True), ('помогите', True), ('', False),
+    ]:
+        with _client(short_barge_asr=True) as client:
+            _container(client).asr = Recognizer(text)  # type: ignore[assignment]
+            with client.websocket_connect('/ws/call') as ws:
+                _start(ws)
+                _drain_greeting(ws)
+                ws.send_text(json.dumps({
+                    't': 'short_barge_check', 'id': 'a', 'turn': 0,
+                    'audio': base64.b64encode(PCM_100MS * 3).decode(),
+                }))
+                assert _recv(ws)['accepted'] is allowed
