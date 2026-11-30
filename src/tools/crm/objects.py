@@ -28,7 +28,7 @@ class CRMObject:
     kind: str | None = None
 
 
-def search_object(
+def get_object(
     street: str, house: str, object_type: str | int,
     *, number: str | None = None, city: str | None = None,
 ) -> CRMObject | None:
