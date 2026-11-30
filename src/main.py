@@ -2,7 +2,7 @@ from src.assistant import Assistant
 
 
 def main() -> None:
-    assistant = Assistant(phone="+79990000002")
+    assistant = Assistant(phone="+70000000002")
 
     do_loop(assistant, "")
     while True:

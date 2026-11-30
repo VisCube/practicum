@@ -10,6 +10,7 @@ from openai.types.shared_params import FunctionDefinition
 from src.tools.search import search_knowledge_base
 from src.tools.telephony import transfer_to_operator
 from tools.crm.classifier import Action, get_category, get_category_names
+from tools.crm.deals import find_deal
 from tools.crm.objects import OBJECT_TYPES, search_object
 from tools.crm_mock.residents import Resident, get_resident_by_phone
 from tools.crm_mock.tickets import (
@@ -52,6 +53,32 @@ def get_tool_schemas() -> list[FunctionTool]:
                         }
                     },
                     "required": ["phone"]
+                }
+            )
+        ),
+        FunctionTool(
+            type="function",
+            function=FunctionDefinition(
+                name="find_deal",
+                description="Найти сделку в CRM, связанную с текущим звонком",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "phone": {
+                            "type": "string",
+                            "description": "Номер звонящего из контекста звонка"
+                        },
+                        "call_started_at": {
+                            "type": "string",
+                            "description": "Время начала звонка в формате ISO 8601 с часовым поясом, если известно"
+                        },
+                        "call_id": {
+                            "type": "string",
+                            "description": "Идентификатор звонка в Bitrix24, если известен"
+                        }
+                    },
+                    "required": ["phone"],
+                    "additionalProperties": False
                 }
             )
         ),
@@ -213,6 +240,7 @@ def handle_tool_call(tool_call: FunctionToolCall) -> str:
 
 TOOL_HANDLERS = {
     "get_resident_by_phone": get_resident_by_phone,
+    "find_deal": find_deal,
     "search_object": search_object,
     "get_ticket": get_ticket,
     "get_tickets_by_object": get_tickets_by_object,
