@@ -42,10 +42,10 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "floor": { "type": "integer", "description": "на каком этаже" },
-        "entry": { "type": "integer", "description": "в каком подъезде" }
+        "entry": { "type": "integer", "description": "Номер подъезда, где нужна уборка" },
+        "floor": { "type": "integer", "description": "Уточните этаж" }
       },
-      "required": ["street", "house", "resident", "floor", "entry"]
+      "required": ["street", "house", "resident", "entry", "floor"]
     }
   },
   {
@@ -59,10 +59,10 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "floor": { "type": "integer", "description": "на каком этаже" },
-        "entry": { "type": "integer", "description": "в каком подъезде" }
+        "entry": { "type": "integer", "description": "Номер подъезда, где нужна уборка" },
+        "floor": { "type": "integer", "description": "Уточните этаж" }
       },
-      "required": ["street", "house", "resident", "floor", "entry"]
+      "required": ["street", "house", "resident",  "entry", "floor"]
     }
   },
   {
@@ -92,7 +92,7 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "parking_level": { "type": "integer", "description": "На каком уровне?" }
+        "parking_level": { "type": "integer", "description": "На каком уровне паркинга?" }
       },
       "required": ["street", "house", "resident", "parking_level"]
     }
@@ -146,7 +146,7 @@
   },
   {
     "id": 427505,
-    "name": "Уборка и санитарный контроль / Механизированная уборка (сдвигание снега\\сметание мусора",
+    "name": "Уборка и санитарный контроль / Механизированная уборка (сдвигание снега\\сметание мусора)",
     "type": "Общедомовая",
     "action": "ticket",
     "parameters": {
@@ -170,10 +170,10 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "floor": { "type": "integer", "description": "на каком этаже" },
-        "entry": { "type": "integer", "description": "в каком подъезде" }
+        "entry": { "type": "integer", "description": "Номер подъезда, где нужна уборка" },
+        "floor": { "type": "integer", "description": "Уточните этаж" }
       },
-      "required": ["street", "house", "resident", "floor", "entry"]
+      "required": ["street", "house", "resident", "entry", "floor"]
     }
   },
   {
@@ -187,10 +187,9 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "floor": { "type": "integer", "description": "на каком этаже" },
-        "entry": { "type": "integer", "description": "в каком подъезде" }
+        "place": { "type": "string", "description": "опишите подробнее, где нужна уборка" }
       },
-      "required": ["street", "house", "resident", "floor", "entry"]
+      "required": ["street", "house", "resident", "place"]
     }
   },
   {
@@ -203,9 +202,10 @@
       "properties": {
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
+        "resident": { "type": "string", "description": "ФИО звонящего" },
+        "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
-      "required": ["street", "house", "resident"]
+      "required": ["street", "house", "resident", "details"]
     }
   },
   {
@@ -218,9 +218,10 @@
       "properties": {
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
+        "resident": { "type": "string", "description": "ФИО звонящего" },
+        "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
-      "required": ["street", "house", "resident"]
+      "required": ["street", "house", "resident", "details"]
     }
   },
   {
@@ -383,9 +384,10 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
+        "apartment": { "type": "string", "description": "Номер квартиры" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
-      "required": ["street", "house", "resident", "details"]
+      "required": ["street", "house", "resident", "apartment", "details"]
     }
   },
   {
@@ -413,9 +415,10 @@
       "properties": {
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
+        "resident": { "type": "string", "description": "ФИО звонящего" },
+        "entry": { "type": "integer", "description": "в каком подъезде" }
       },
-      "required": ["street", "house", "resident"]
+      "required": ["street", "house", "resident", "entry"]
     }
   },
   {
@@ -658,9 +661,10 @@
       "properties": {
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
+        "resident": { "type": "string", "description": "ФИО звонящего" },
+        "apartment": { "type": "integer", "description": "Номер квартиры" }
       },
-      "required": ["street", "house", "resident"]
+      "required": ["street", "house", "resident", "apartment"]
     }
   },
   {
@@ -674,9 +678,10 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
+        "apartment": { "type": "integer", "description": "Номер квартиры" },
         "room": { "type": "string", "description": "В какой комнате?" }
       },
-      "required": ["street", "house", "resident", "room"]
+      "required": ["street", "house", "resident", "apartment", "room"]
     }
   },
   {
@@ -705,7 +710,7 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" },
+        "entry": { "type": "integer", "description": "Номер подъезда" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["street", "house", "resident", "entry", "details"]
@@ -721,9 +726,10 @@
       "properties": {
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
+        "resident": { "type": "string", "description": "ФИО звонящего" },
+        "entry": { "type": "integer", "description": "Номер подъезда, где неисправна платформа" }
       },
-      "required": ["street", "house", "resident"]
+      "required": ["street", "house", "resident", "entry"]
     }
   },
   {
@@ -789,9 +795,10 @@
       "properties": {
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
+        "resident": { "type": "string", "description": "ФИО звонящего" },
+        "apartment": { "type": "integer", "description": "Номер квартиры" }
       },
-      "required": ["street", "house", "resident"]
+      "required": ["street", "house", "resident", "apartment"]
     }
   },
   {
@@ -804,9 +811,10 @@
       "properties": {
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
+        "resident": { "type": "string", "description": "ФИО звонящего" },
+        "entry": { "type": "integer", "description": "Номер подъезда" }
       },
-      "required": ["street", "house", "resident"]
+      "required": ["street", "house", "resident", "entry"]
     }
   },
   {
@@ -820,9 +828,10 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "water_supply": { "type": "string", "description": "холодное водоснабжение или горячее водоснабжение?" }
+        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "water_supply": { "type": "string", "description": "проблема наблюдается с холодной или горячей водой?" }
       },
-      "required": ["street", "house", "resident", "water_supply"]
+      "required": ["street", "house", "resident", "apartment", "water_supply"]
     }
   },
   {
@@ -1110,10 +1119,9 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" },
-        "floor": { "type": "integer", "description": "на каком этаже" }
+        "place": { "type": "string", "description": "опишите подробнее, где есть неисправность" }
       },
-      "required": ["street", "house", "resident", "entry", "floor"]
+      "required": ["street", "house", "resident", "place"]
     }
   },
   {
@@ -1209,7 +1217,7 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" }
+        "entry": { "type": "integer", "description": "Номер подъезда" }
       },
       "required": ["street", "house", "resident", "entry"]
     }
@@ -1302,8 +1310,8 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" },
-        "floor": { "type": "integer", "description": "на каком этаже" }
+        "entry": { "type": "integer", "description": "Номер подъезда" },
+        "floor": { "type": "integer", "description": "уточните, на каком этаже" }
       },
       "required": ["street", "house", "resident", "entry", "floor"]
     }
@@ -1319,8 +1327,8 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" },
-        "floor": { "type": "integer", "description": "на каком этаже" },
+        "entry": { "type": "integer", "description": "Номер подъезда" },
+        "floor": { "type": "integer", "description": "уточните, на каком этаже" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["street", "house", "resident", "entry", "floor", "details"]
@@ -1369,8 +1377,8 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" },
-        "floor": { "type": "integer", "description": "на каком этаже" }
+        "entry": { "type": "integer", "description": "Номер подъезда" },
+        "floor": { "type": "integer", "description": "Уточните этаж" }
       },
       "required": ["street", "house", "resident", "entry", "floor"]
     }
@@ -1386,8 +1394,8 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" },
-        "floor": { "type": "integer", "description": "на каком этаже" },
+        "entry": { "type": "integer", "description": "Номер подъезда" },
+        "floor": { "type": "integer", "description": "уточните, на каком этаже" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["street", "house", "resident", "entry", "floor", "details"]
@@ -1404,7 +1412,7 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" }
+        "entry": { "type": "integer", "description": "уточните, в каком подъезде" }
       },
       "required": ["street", "house", "resident", "entry"]
     }
@@ -1420,8 +1428,8 @@
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
         "resident": { "type": "string", "description": "ФИО звонящего" },
-        "entry": { "type": "integer", "description": "в каком подъезде" },
-        "floor": { "type": "integer", "description": "на каком этаже" }
+        "entry": { "type": "integer", "description": "Номер подъезда" },
+        "floor": { "type": "integer", "description": "уточните, на каком этаже" }
       },
       "required": ["street", "house", "resident", "entry", "floor"]
     }
@@ -2016,66 +2024,6 @@
   {
     "id": null,
     "name": "Офисные помещения (НЕ для МП) / Списание показаний по офисам (НЕ ДЛЯ МП)",
-    "type": "Общедомовая",
-    "action": "ticket",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "street": { "type": "string", "description": "Название улицы" },
-        "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
-      },
-      "required": ["street", "house", "resident"]
-    }
-  },
-  {
-    "id": null,
-    "name": "Канализация / Протечка канализации (ДЛЯ КНОПКИ)",
-    "type": "Общедомовая",
-    "action": "ticket",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "street": { "type": "string", "description": "Название улицы" },
-        "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
-      },
-      "required": ["street", "house", "resident"]
-    }
-  },
-  {
-    "id": null,
-    "name": "Кровля / Протечки кровли (ДЛЯ КНОПКИ)",
-    "type": "Общедомовая",
-    "action": "ticket",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "street": { "type": "string", "description": "Название улицы" },
-        "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
-      },
-      "required": ["street", "house", "resident"]
-    }
-  },
-  {
-    "id": null,
-    "name": "Водоснабжение / Протечка (ДЛЯ КНОПКИ)",
-    "type": "Общедомовая",
-    "action": "ticket",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "street": { "type": "string", "description": "Название улицы" },
-        "house": { "type": "string", "description": "Номер дома" },
-        "resident": { "type": "string", "description": "ФИО звонящего" }
-      },
-      "required": ["street", "house", "resident"]
-    }
-  },
-  {
-    "id": null,
-    "name": "Отопление / Протечка отопления (ДЛЯ КНОПКИ)",
     "type": "Общедомовая",
     "action": "ticket",
     "parameters": {
