@@ -2,17 +2,20 @@ from src.assistant import Assistant
 
 
 def main() -> None:
-    phone = "+79990000002"
-    assistant = Assistant(phone=phone)
+    assistant = Assistant(phone="+79990000002")
 
+    do_loop(assistant, "")
     while True:
-        user_text = input("> ").strip()
-        response, tool_calls = assistant.handle_message(user_text)
+        do_loop(assistant, input("> ").strip())
 
-        for call in tool_calls:
-            print(f"[{call.name}] {call.arguments} -> {call.result}")
 
-        print(response)
+def do_loop(assistant: Assistant, user_input: str) -> None:
+    response, tool_calls = assistant.handle_message(user_input)
+
+    for call in tool_calls:
+        print(f"[{call.name}] {call.arguments} -> {call.result}")
+
+    print(response)
 
 
 if __name__ == "__main__":

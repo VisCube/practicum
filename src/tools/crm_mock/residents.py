@@ -1,8 +1,6 @@
 from dataclasses import dataclass
 from re import sub
 
-from .addresses import Address, ADDRESSES
-
 
 @dataclass(frozen=True)
 class Phone:
@@ -13,28 +11,24 @@ class Phone:
 class Resident:
     name: str
     phone: Phone
-    address: Address
-    apartment: int
+    object_id: int
 
 
 RESIDENTS: list[Resident] = [
     Resident(
         name="Иванов Иван Иванович",
         phone=Phone("+79990000001"),
-        address=ADDRESSES[0],
-        apartment=15,
+        object_id=8796,
     ),
     Resident(
         name="Васильева Василиса Васильевна",
         phone=Phone("+79990000002"),
-        address=ADDRESSES[1],
-        apartment=45,
+        object_id=8800,
     ),
     Resident(
         name="Петров Пётр Петрович",
         phone=Phone("+79990000003"),
-        address=ADDRESSES[2],
-        apartment=8,
+        object_id=8802,
     ),
 ]
 

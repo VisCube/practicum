@@ -9,12 +9,13 @@ from openai.types.shared_params import FunctionDefinition
 
 from src.tools.search import search_knowledge_base
 from src.tools.telephony import transfer_to_operator
-from src.tools.classifier import Action, get_category, get_category_names
-from src.tools.crm.residents import Resident, get_resident_by_phone
-from src.tools.crm.tickets import (
+from tools.crm.classifier import Action, get_category, get_category_names
+from tools.crm.objects import OBJECT_TYPES, search_object
+from tools.crm_mock.residents import Resident, get_resident_by_phone
+from tools.crm_mock.tickets import (
     create_ticket,
     get_ticket,
-    get_tickets_by_address,
+    get_tickets_by_object,
 )
 
 
@@ -57,6 +58,44 @@ def get_tool_schemas() -> list[FunctionTool]:
         FunctionTool(
             type="function",
             function=FunctionDefinition(
+                name="search_object",
+                description="Найти карточку объекта в CRM. При неудаче перепроверить параметры и повторить.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "street": {
+                            "type": "string",
+                            "description": "Название улицы без номера дома"
+                        },
+                        "house": {
+                            "type": "string",
+                            "description": "Номер дома с литерой или дробью, если они есть"
+                        },
+                        "object_type": {
+                            "type": "string",
+                            "enum": list(OBJECT_TYPES),
+                            "description": (
+                                "Код типа объекта: "
+                                f"{', '.join(f'{code} — {label}' for code, label in OBJECT_TYPES.items())}"
+                            )
+                        },
+                        "number": {
+                            "type": "string",
+                            "description": "Номер объекта. Передавать для всех типов, кроме здания"
+                        },
+                        "city": {
+                            "type": "string",
+                            "description": "Город. Использовать только при необходимости"
+                        }
+                    },
+                    "required": ["street", "house", "object_type"],
+                    "additionalProperties": False
+                }
+            )
+        ),
+        FunctionTool(
+            type="function",
+            function=FunctionDefinition(
                 name="get_ticket",
                 description="Получить заявку по её номеру",
                 parameters={
@@ -74,25 +113,17 @@ def get_tool_schemas() -> list[FunctionTool]:
         FunctionTool(
             type="function",
             function=FunctionDefinition(
-                name="get_tickets_by_address",
-                description="Получить заявки по адресу.",
+                name="get_tickets_by_object",
+                description="Получить заявки по ID объекта в CRM.",
                 parameters={
                     "type": "object",
                     "properties": {
-                        "street": {
-                            "type": "string",
-                            "description": "Название улицы"
-                        },
-                        "house": {
-                            "type": "string",
-                            "description": "Номер дома"
-                        },
-                        "apartment": {
+                        "object_id": {
                             "type": "integer",
-                            "description": "Номер квартиры, если категория относится к персональным"
+                            "description": "ID из search_object или object_id из get_resident_by_phone"
                         }
                     },
-                    "required": ["street", "house"]
+                    "required": ["object_id"]
                 }
             )
         ),
@@ -113,13 +144,9 @@ def get_tool_schemas() -> list[FunctionTool]:
                             "enum": get_category_names(Action.TICKET),
                             "description": "Наиболее подходящая категория обращения из классификатора"
                         },
-                        "street": {
-                            "type": "string",
-                            "description": "Название улицы"
-                        },
-                        "house": {
-                            "type": "string",
-                            "description": "Номер дома"
+                        "object_id": {
+                            "type": "integer",
+                            "description": "ID объекта по адресу проблемы"
                         },
                         "resident": {
                             "type": "string",
@@ -130,7 +157,7 @@ def get_tool_schemas() -> list[FunctionTool]:
                             "description": "Краткая суммаризация обращения"
                         }
                     },
-                    "required": ["category", "phone", "description", "street", "house", "resident"],
+                    "required": ["category", "phone", "description", "object_id", "resident"],
                     "additionalProperties": {"type": ["string", "integer"]}
                 }
             )
@@ -176,16 +203,19 @@ def handle_tool_call(tool_call: FunctionToolCall) -> str:
     function = TOOL_HANDLERS[tool_call.function.name]
     arguments = loads(tool_call.function.arguments)
 
-    result = function(**arguments)
-    if isinstance(result, Resident):
-        result = {**asdict(result), "phone": result.phone.number}
+    try:
+        result = function(**arguments)
+    except Exception as error:
+        result = {"error": str(error) or type(error).__name__}
+
     return dumps(result, ensure_ascii=False, default=vars)
 
 
 TOOL_HANDLERS = {
     "get_resident_by_phone": get_resident_by_phone,
+    "search_object": search_object,
     "get_ticket": get_ticket,
-    "get_tickets_by_address": get_tickets_by_address,
+    "get_tickets_by_object": get_tickets_by_object,
     "get_category": get_category,
     "create_ticket": create_ticket,
     "transfer_to_operator": transfer_to_operator,

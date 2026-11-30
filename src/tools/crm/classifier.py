@@ -6,9 +6,7 @@ from threading import Lock
 from time import monotonic
 from unicodedata import normalize as normalize_unicode
 
-import requests
-
-from src.config import TERRITORY_API_KEY, TERRITORY_BASE_URL
+from src.tools.crm import raise_http_error, request_api
 
 
 class Action(str, Enum):
@@ -26,7 +24,7 @@ class Category:
     parameters: dict | None = None
 
 
-CATEGORIES_PATH = Path(__file__).parents[2] / "classifier" / "categories.json"
+CATEGORIES_PATH = Path(__file__).parents[3] / "classifier" / "categories.json"
 TTL_SECONDS = 60 * 60
 
 categories: dict[str, Category] = {}
@@ -61,13 +59,9 @@ def refresh_categories() -> dict[str, Category]:
 
 
 def load_categories() -> dict[str, Category]:
-    response = requests.get(
-        TERRITORY_BASE_URL,
-        params={"route": "/v1/classifiers"},
-        headers={"Authorization": f"Bearer {TERRITORY_API_KEY}"},
-        timeout=10,
-    )
-    response.raise_for_status()
+    response = request_api("GET", "/v1/classifiers")
+    if response.status_code != 200:
+        raise_http_error(response)
 
     local_categories = {
         normalize(name): settings for name, settings in
