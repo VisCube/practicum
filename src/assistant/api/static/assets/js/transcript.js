@@ -81,7 +81,7 @@
           brief = res.name + (loc ? ' · ' + loc : '');
         } else {
           tone = 'warn';
-          brief = (args.phone || '') + (args.phone ? ' · ' : '') + 'нет в CRM';
+          brief = (args.phone || '') + (args.phone ? ' · ' : '') + 'инструмент не вернул жильца';
         }
       } else if (name === 'get_category') {
         const cat = (res && res.name) || args.category || '';
@@ -206,7 +206,7 @@
       const caller = info.caller;
       const callerShort = caller && caller.full_name
         ? caller.full_name
-        : 'нет в CRM';
+        : 'абонент не определён';
       const tone = reply.transfer ? 'bad' : (info.identified ? 'ok' : '');
       const callIdShort = (reply.call_id || info.call_id || '').slice(0, 8);
       const brief = [
@@ -226,7 +226,7 @@
             caller.address || null,
             caller.apartment ? 'кв. ' + caller.apartment : null,
           ].filter(Boolean).join(', ')
-        : 'не найден в CRM (новый абонент)';
+        : 'не определён в контексте диалога';
 
       const timingParts = Object.entries(timings).map(([k, v]) => k + ': ' + v + ' мс');
       if (firstReplyMs) timingParts.push('от старта до первого ответа: ' + firstReplyMs + ' мс');

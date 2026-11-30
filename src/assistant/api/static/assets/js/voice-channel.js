@@ -537,8 +537,9 @@
 
     async function startCall() {
       const cleanPhone = (ui.phoneInput.value || '').replace(/\s+/g, ' ').trim();
-      if (!cleanPhone || !/\d/.test(cleanPhone)) {
-        showStatus('Укажите номер телефона абонента', true);
+      const digits = cleanPhone.replace(/[+()\s-]/g, '');
+      if (!/^[+()0-9\s-]+$/.test(cleanPhone) || !/^7[0-9]{10}$/.test(digits)) {
+        showStatus('Укажите номер: +7 и ещё 10 цифр', true);
         ui.phoneInput.focus();
         return;
       }

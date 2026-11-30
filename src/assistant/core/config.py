@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DialogAdapter = Literal["rules", "cloudru"]
@@ -24,6 +24,16 @@ class Settings(BaseSettings):
     debug_ui: bool = False          # монтировать /debug и HTML-стенд (только dev)
     voice_ws: bool = True           # голосовой канал стенда: WS /ws/call (нужен debug_ui)
     log_level: str = "INFO"
+
+    # Экспериментальный вход событий Alltel24. Содержимое не сохраняется.
+    alltel_events_enabled: bool = False
+    alltel_webhook_token: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def _alltel_webhook_token_required(self) -> "Settings":
+        if self.alltel_events_enabled and not self.alltel_webhook_token.get_secret_value().strip():
+            raise ValueError("ALLTEL_WEBHOOK_TOKEN required when ALLTEL_EVENTS_ENABLED=true")
+        return self
 
     # Данные
     data_dir: Path = Path("data")   # корень для classifier.yaml, escalation.yaml и knowledge/

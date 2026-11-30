@@ -112,7 +112,20 @@
       syncPhonePresetsActive();
     }
 
+    function limitPhoneDigits(value) {
+      let count = 0;
+      return value.replace(/[0-9]/g, (digit) => ++count <= 11 ? digit : '');
+    }
+
     ui.phoneInput.addEventListener('input', () => {
+      const input = ui.phoneInput;
+      const position = input.selectionStart;
+      const limited = limitPhoneDigits(input.value);
+      if (limited !== input.value) {
+        const caret = position == null ? null : limitPhoneDigits(input.value.slice(0, position)).length;
+        input.value = limited;
+        if (caret != null) input.setSelectionRange(caret, caret);
+      }
       phoneTouched = true;
       syncPhonePresetsActive();
     });

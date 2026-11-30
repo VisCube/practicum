@@ -101,6 +101,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Голосовой ассистент УК", version="0.1.0", lifespan=lifespan)
     app.include_router(telephony.router)
+    if settings.alltel_events_enabled:
+        from .routes.alltel_events import create_router
+
+        app.include_router(create_router(settings.alltel_webhook_token.get_secret_value()))
 
     @app.get("/health")
     async def health() -> dict[str, str]:

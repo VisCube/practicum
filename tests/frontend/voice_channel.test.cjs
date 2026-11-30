@@ -231,7 +231,7 @@ test('a failed voice channel disables the automatically started microphone', asy
   let closedWithMicOn = null;
   const context = vm.createContext({
     app: { micEnabled: false }, voice: { reconnectTimer: null },
-    ui: { phoneInput: { value: '123', focus() {} } }, micStream: { readyMs: 0 },
+    ui: { phoneInput: { value: '+79990000001', focus() {} } }, micStream: { readyMs: 0 },
     performance, clearTimeout, console,
     closePopover: () => {}, abortUtterance: () => {},
     closeCallMic: () => { closedWithMicOn = context.app.micEnabled; },
@@ -846,4 +846,23 @@ test('deployment menu displays two shortened valid SHAs safely', () => {
   vm.runInContext('(function(){' + section('      const revisions = app.cfg.deployed_revisions', '      if (ui.cfgUiBuild)') + '})()', context);
   assert.equal(elements['#cfg-stand-sha'].textContent, 'неизвестно');
   assert.equal(elements['#cfg-stand-sha'].title, '');
+});
+
+
+
+test('phone input limits digits on typing and paste without deleting formatting', () => {
+  const context = vm.createContext({});
+  vm.runInContext(section('    function limitPhoneDigits(', "    ui.phoneInput.addEventListener('input'"), context);
+  assert.equal(context.limitPhoneDigits('+7 (999) 000-00-01123'), '+7 (999) 000-00-01');
+  assert.equal(context.limitPhoneDigits('+7 (999) 000-00-01'), '+7 (999) 000-00-01');
+});
+
+test('invalid caller phone is blocked before a voice session opens', async () => {
+  let message = ''; let opened = false;
+  const context = vm.createContext({ ui: { phoneInput: { value: '+7123', focus() {} } },
+    showStatus: text => { message = text; }, openWsChannel: () => { opened = true; } });
+  vm.runInContext(section('    async function startCall()', '    // Завершает звонок'), context);
+  await context.startCall();
+  assert.equal(opened, false);
+  assert.ok(message.includes('10 цифр'));
 });

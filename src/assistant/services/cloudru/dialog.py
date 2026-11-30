@@ -486,6 +486,31 @@ class CloudRuDialogAdapter:
             state=session.state,
         )
 
+    @staticmethod
+    def _public_tool_payload(name: str, arguments: dict, result: Any) -> tuple[dict, Any]:
+        # Эти инструменты переносят lookup_token в обе стороны. Публикуем
+        # только строго разрешённые поля; оригинал остаётся внутри Assistant.
+        if name in {"get_deal_by_phone", "update_deal"}:
+            public_args = {
+                k: v for k, v in arguments.items()
+                if k in {"phone", "call_started_at", "call_id", "deal_id"}
+            }
+            public_result: dict[str, Any] = {}
+            if isinstance(result, dict):
+                deal_id = result.get("deal_id")
+                if isinstance(deal_id, int) and not isinstance(deal_id, bool):
+                    public_result["deal_id"] = deal_id
+                if result.get("status") in ("updated", "success", "pending"):
+                    public_result["status"] = result["status"]
+                error = result.get("error")
+                if isinstance(error, str):
+                    public_result["error"] = error if error in {
+                        "Повторить запрос позже", "Данные не найдены",
+                        "Неоднозначность или конфликт данных",
+                    } else "Ошибка поиска или обработки сделки"
+            return public_args, public_result
+        return arguments, result
+
     async def _apply_tool_calls(
         self,
         session: CallSession,
@@ -498,13 +523,16 @@ class CloudRuDialogAdapter:
 
         for call in tool_calls:
             parsed = parse_tool_result(call.result)
+            public_args, public_result = self._public_tool_payload(
+                call.name, dict(call.arguments or {}), parsed,
+            )
             events.append(
                 Event(
                     type="tool_call",
                     payload={
                         "name": call.name,
-                        "arguments": dict(call.arguments or {}),
-                        "result": parsed,
+                        "arguments": public_args,
+                        "result": public_result,
                     },
                 ),
             )

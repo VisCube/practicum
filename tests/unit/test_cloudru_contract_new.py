@@ -647,3 +647,24 @@ def test_rag_instrumentation_preserves_errors_and_does_not_log_secrets(caplog):
         assert 'private query' not in caplog.text and 'secret' not in caplog.text
     finally:
         _rag_durations.reset(token)
+
+
+def test_deal_tools_public_payload_never_discloses_lookup_token():
+    from assistant.services.cloudru.dialog import CloudRuDialogAdapter
+
+    args, result = CloudRuDialogAdapter._public_tool_payload(
+        'get_deal_by_phone', {'phone': '+70000000002', 'lookup_token': 'secret-one'},
+        {'deal_id': 123, 'lookup_token': 'secret-two', 'lookup_token_expires_at': 'later'},
+    )
+    assert args == {'phone': '+70000000002'}
+    assert result == {'deal_id': 123}
+    args, result = CloudRuDialogAdapter._public_tool_payload(
+        'update_deal', {'deal_id': 123, 'lookup_token': 'secret-one'},
+        {'status': 'updated', 'lookup_token': 'secret-two'},
+    )
+    assert args == {'deal_id': 123}
+    assert result == {'status': 'updated'}
+    _, result = CloudRuDialogAdapter._public_tool_payload(
+        'get_deal_by_phone', {}, {'error': 'error containing secret'},
+    )
+    assert 'secret' not in str(result)
