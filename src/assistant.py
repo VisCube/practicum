@@ -45,6 +45,7 @@ class Assistant:
 
             if not message.tool_calls:
                 return clean_response(message.content), tool_calls
+                # return message.content or "", tool_calls
 
             for tool_call in message.tool_calls:
                 if not isinstance(tool_call, FunctionToolCall):

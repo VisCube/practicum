@@ -8,10 +8,10 @@ from openai.types.shared_params import FunctionDefinition
 
 from src.tools.search import search_knowledge_base
 from src.tools.telephony import transfer_to_operator
-from tools.crm.classifier import get_category, get_category_names
-from tools.crm.deals import get_deal_by_number, get_deal_by_phone, get_deals_by_object, update_deal
-from tools.crm.objects import OBJECT_TYPES, get_object
-from tools.crm.residents import get_resident
+from src.tools.crm.classifier import get_category, get_category_names
+from src.tools.crm.deals import get_deal_by_id, get_deal_by_phone, get_deals_by_object, update_deal
+from src.tools.crm.objects import OBJECT_TYPES, get_object_by_address
+from src.tools.crm.residents import get_resident
 
 
 def get_tool_schemas() -> list[FunctionTool]:
@@ -54,8 +54,8 @@ def get_tool_schemas() -> list[FunctionTool]:
         FunctionTool(
             type="function",
             function=FunctionDefinition(
-                name="get_object",
-                description="Найти жилой объект, о котором идёт речь. При неудаче перепроверить параметры",
+                name="get_object_by_address",
+                description="Найти объект по адресу и типу. Если объект не найден, перепроверить параметры и попробовать другой тип",
                 parameters={
                     "type": "object",
                     "properties": {
@@ -92,17 +92,17 @@ def get_tool_schemas() -> list[FunctionTool]:
         FunctionTool(
             type="function",
             function=FunctionDefinition(
-                name="get_deal_by_number",
+                name="get_deal_by_id",
                 description="Найти заявку по её номеру",
                 parameters={
                     "type": "object",
                     "properties": {
-                        "number": {
-                            "type": "string",
-                            "description": "Номер заявки"
+                        "deal_id": {
+                            "type": "integer",
+                            "description": "ID заявки"
                         }
                     },
-                    "required": ["number"]
+                    "required": ["deal_id"]
                 }
             )
         ),
@@ -142,7 +142,7 @@ def get_tool_schemas() -> list[FunctionTool]:
                     "properties": {
                         "object_id": {
                             "type": "integer",
-                            "description": "ID из get_object или object_id из get_resident"
+                            "description": "ID из get_object_by_address или object_id из get_resident"
                         }
                     },
                     "required": ["object_id"]
@@ -175,7 +175,7 @@ def get_tool_schemas() -> list[FunctionTool]:
                         },
                         "object_id": {
                             "type": "integer",
-                            "description": "ID из get_object или object_id из get_resident"
+                            "description": "ID объекта проблемы из get_object_by_address"
                         },
                         "last_name": {
                             "type": "string",
@@ -250,9 +250,9 @@ def handle_tool_call(tool_call: FunctionToolCall) -> str:
 TOOL_HANDLERS = {
     "get_category": get_category,
     "get_resident": get_resident,
-    "get_object": get_object,
+    "get_object_by_address": get_object_by_address,
 
-    "get_deal_by_number": get_deal_by_number,
+    "get_deal_by_id": get_deal_by_id,
     "get_deal_by_phone": get_deal_by_phone,
     "get_deals_by_object": get_deals_by_object,
     "update_deal": update_deal,

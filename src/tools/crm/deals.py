@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from threading import Lock
 
 from src.tools.crm import raise_http_error, request_api
 
@@ -16,8 +17,21 @@ class DealUpdateResult:
     deal_id: int
 
 
-def get_deal_by_number(number: str) -> DealLookupResult | None:
-    return None
+# TODO убрать после тестов
+MOCK_DEALS = [
+    dict(deal_id=1001, object_id=8796, description="Слабый напор горячей воды", status="В работе", deadline="2026-12-04"),
+    dict(deal_id=1002, object_id=8800, description="Холодные радиаторы", status="В работе", deadline="2026-12-07"),
+    dict(deal_id=1003, object_id=8800, description="Не работает домофон", status="Зарегистрирована", deadline=None),
+    dict(deal_id=1004, object_id=8804, description="Перегорела лампа на этаже", status="Зарегистрирована", deadline=None),
+    dict(deal_id=1005, object_id=8808, description="Протекает кран на кухне", status="Зарегистрирована", deadline=None),
+]
+mock_deals_lock = Lock()
+
+
+def get_deal_by_id(deal_id: int):
+    # TODO метод API
+    # TODO проверять, имеет ли звонящий доступ к заявке по deal_id.
+    return next(filter(lambda deal: deal["deal_id"] == deal_id, MOCK_DEALS), None)
 
 
 def get_deal_by_phone(
@@ -43,8 +57,9 @@ def get_deal_by_phone(
     )
 
 
-def get_deals_by_object(object_id: int) -> list[DealLookupResult]:
-    return []
+def get_deals_by_object(object_id: int):
+    # TODO метод API
+    return [deal for deal in MOCK_DEALS if deal["object_id"] == object_id]
 
 
 def update_deal(
@@ -55,7 +70,7 @@ def update_deal(
     last_name: str, first_name: str,
     middle_name: str | None = None,
 ) -> DealUpdateResult:
-    # TODO
+    # TODO метод API
 
     # payload: dict[str, str | int] = {
     #     "deal_id": deal_id,
@@ -78,5 +93,13 @@ def update_deal(
     #     status=result["status"],
     #     deal_id=result["deal_id"],
     # )
+
+    with mock_deals_lock:
+        deal = get_deal_by_id(deal_id)
+        fields = dict(object_id=object_id, classifier_id=classifier_id, description=description)
+        if deal is None:
+            MOCK_DEALS.append(dict(deal_id=deal_id, status="Зарегистрирована", deadline=None, **fields))
+        else:
+            deal.update(fields)
 
     return DealUpdateResult(status="updated", deal_id=deal_id)
