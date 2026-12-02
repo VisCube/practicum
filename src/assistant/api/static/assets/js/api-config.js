@@ -88,11 +88,8 @@
     function renderPhonePresets(demoPhones) {
       ui.phonePresets.innerHTML = '';
       const phones = Array.isArray(demoPhones) ? demoPhones : [];
-      const items = phones.map((p) => ({ phone: p, tag: 'в CRM' }));
-      // Нельзя одновременно пометить один номер как найденный и отсутствующий.
-      if (!phones.includes('+70000000000')) {
-        items.push({ phone: '+70000000000', tag: 'нет в CRM' });
-      }
+      const items = phones.filter((p) => p !== '+70000000000')
+        .map((p) => ({ phone: p, tag: 'в CRM' }));
       items.forEach(({ phone, tag }) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -166,7 +163,7 @@
       const demoPhones = app.cfg.demo_phones || [];
       // Конфигурация может прийти уже после начала звонка.
       if (!phoneTouched && !app.sessionActive) {
-        ui.phoneInput.value = demoPhones[0] || '+79990000001';
+        ui.phoneInput.value = '+70000000002';
       }
       renderPhonePresets(demoPhones);
 
