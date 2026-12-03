@@ -4,6 +4,7 @@
        Транскрипт + скачивание лога
        ========================================================= */
     const transcriptLog = [];
+    const pendingPresenterTools = [];
 
     function record(line) {
       const time = new Date().toLocaleTimeString('ru-RU', { hour12: false });
@@ -41,6 +42,7 @@
     function clearTranscript() {
       ui.thread.innerHTML = '';
       transcriptLog.length = 0;
+      pendingPresenterTools.length = 0;
       ui.downloadLogBtn.disabled = true;
     }
 
@@ -54,8 +56,11 @@
     }
 
     function addBubble(role, text, meta) {
+      const toolNames = role === 'bot' ? takePresenterTools() : [];
+      const toolsHtml = presenterToolsMarkup(toolNames);
       const metaHtml = meta ? '<div class="meta">' + escapeHtml(meta) + '</div>' : '';
-      const node = appendToThread('bubble ' + role, '<div class="text">' + escapeHtml(text) + '</div>' + metaHtml);
+      const node = appendToThread('bubble ' + role,
+        toolsHtml + '<div class="text">' + escapeHtml(text) + '</div>' + metaHtml);
       record((role === 'bot' ? 'бот' : 'абонент') + ': ' + text + (meta ? '  (' + meta + ')' : ''));
       return node;
     }
@@ -134,6 +139,25 @@
       return { tone, brief };
     }
 
+    function presenterToolLabel(name) {
+      // В режиме презентации показываем только имя инструмента, без аргументов и результата.
+      return name || 'tool';
+    }
+
+    function takePresenterTools() {
+      const calls = pendingPresenterTools.splice(0);
+      calls.forEach((call) => { call.node.dataset.presenterAttached = 'true'; });
+      return calls.map((call) => call.name);
+    }
+
+    function presenterToolsMarkup(names) {
+      if (!names.length) return '';
+      const labels = names.map((name) =>
+        '<span class="presenter-tool"><i>tool</i><span>' + escapeHtml(name || 'tool') + '</span></span>'
+      ).join('');
+      return '<div class="presenter-tools" aria-label="Инструменты ответа">' + labels + '</div>';
+    }
+
     function addToolCall(p) {
       const name = (p && p.name) || 'tool';
       const args = (p && p.arguments) || {};
@@ -142,6 +166,7 @@
 
       const node = document.createElement('details');
       node.className = 'tool-call' + (tone ? ' ' + tone : '');
+      node.dataset.presenterLabel = presenterToolLabel(name);
       node.innerHTML =
         '<summary>' +
           '<span class="tool-fn"><i>tool</i>' + escapeHtml(name) + '</span>' +
@@ -153,6 +178,7 @@
           '<div><div class="tool-sec-lbl">результат</div><pre class="tool-pre">' + escapeHtml(formatToolValue(res)) + '</pre></div>' +
         '</div>';
       ui.thread.appendChild(node);
+      pendingPresenterTools.push({ name: presenterToolLabel(name), node });
       ui.transcript.scrollTop = ui.transcript.scrollHeight;
       record('[tool] ' + name + '(' + JSON.stringify(args) + ') → ' + JSON.stringify(res));
     }

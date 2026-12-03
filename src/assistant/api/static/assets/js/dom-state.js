@@ -15,6 +15,7 @@
       voiceSelect: $('#voiceSelect'),
       micSelect: $('#micSelect'),
       audioDebugToggle: $('#audioDebugToggle'),
+      presenterToggle: $('#presenterToggle'),
       micGrantBtn: $('#micGrantBtn'),
       micHint: $('#micHint'),
       cfgLlmWrap: $('#cfg-llm-wrap'),
@@ -69,6 +70,16 @@
 
     const UI_BUILD = 'barge-50-reply-llm';
     console.info('[ui] страница загружена, клиент ' + UI_BUILD);
+    function setPresenterMode(enabled) {
+      document.documentElement.classList.toggle('presenter-mode', enabled);
+      ui.presenterToggle.checked = enabled;
+    }
+    setPresenterMode(localStorage.getItem('presenterMode') === 'true');
+    ui.presenterToggle.addEventListener('change', () => {
+      setPresenterMode(ui.presenterToggle.checked);
+      localStorage.setItem('presenterMode', String(ui.presenterToggle.checked));
+    });
+
     // Только уровень логирования — граф и обработка звука не изменяются.
     ui.audioDebugToggle.checked = localStorage.getItem('audioDebug') === 'true';
     ui.audioDebugToggle.addEventListener('change', () => {

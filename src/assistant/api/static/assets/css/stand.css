@@ -626,6 +626,47 @@
         .asr-result.empty { color: var(--mute); font-style: italic; }
         .asr-result.error { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, var(--line-strong)); }
 
+        /* Режим презентации меняет только вид, данные и лог остаются на месте. */
+        .bubble .presenter-tools { display: none; }
+        .presenter-mode .thread > .tool-call.init,
+        .presenter-mode .thread > .tool-call:not([data-presenter-label]),
+        .presenter-mode .thread > .tool-call[data-presenter-label][data-presenter-attached],
+        .presenter-mode .bubble .meta,
+        .presenter-mode #composer .quick-chips,
+        .presenter-mode #composer .speaking,
+        .presenter-mode #composer .statusline,
+        .presenter-mode #downloadLogBtn { display: none; }
+        .presenter-mode .thread { gap: 14px; }
+        .presenter-mode .bubble {
+          max-width: 86%; padding: 12px 16px; font-size: 16px; line-height: 1.5;
+        }
+        .presenter-mode .bubble.bot .presenter-tools {
+          display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px;
+          margin: -1px 0 7px; color: var(--mute); font: 12px/1.3 var(--mono);
+        }
+        .presenter-mode .bubble.bot .presenter-tool {
+          display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap;
+        }
+        .presenter-mode .bubble.bot .presenter-tool i {
+          color: var(--accent); font-size: 11px; font-style: normal; opacity: .9;
+        }
+        .presenter-mode .bubble.bot .presenter-tool > span { color: var(--ink-2); font-weight: 500; }
+        .presenter-mode .thread > .tool-call[data-presenter-label]:not([data-presenter-attached]) {
+          display: inline-flex; align-items: baseline; gap: 5px;
+          width: max-content; max-width: 100%; padding: 0; margin-block: -6px;
+          background: transparent; border: 0; border-radius: 0; overflow: visible;
+          color: var(--mute); font: 12px/1.25 var(--mono);
+          pointer-events: none;
+        }
+        .presenter-mode .thread > .tool-call[data-presenter-label]:not([data-presenter-attached])::before {
+          content: 'tool'; color: var(--accent); font-size: 11px; opacity: .9;
+        }
+        .presenter-mode .thread > .tool-call[data-presenter-label]:not([data-presenter-attached])::after {
+          content: attr(data-presenter-label); color: var(--mute);
+        }
+        .presenter-mode .thread > .tool-call[data-presenter-label]:not([data-presenter-attached]) > * { display: none; }
+        .presenter-mode .live-phone { display: none; }
+
         @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; } }
         @keyframes eq { 0%, 100% { height: 4px; } 50% { height: 13px; } }
         @keyframes micWait { 0%, 100% { opacity: .55; transform: scale(1); } 50% { opacity: .12; transform: scale(1.22); } }
