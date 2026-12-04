@@ -34,15 +34,12 @@ def clean_response(content: str | None) -> str:
     if len(lines) == 1:
         return lines[0]
 
-    # Берём последнюю строку
-    last_line = lines[-1]
-
-    # Проверяем, не является ли она служебной
-    if (
-        last_line.startswith(("(", "[")) # последняя строка в скобках
-        or STATUS_RE.fullmatch(last_line) # последняя строка служебная
-        or re.search(r"[a-zA-Z]", last_line) # последняя строка на английском
+    # Отбрасываем с конца все служебные строки
+    while len(lines) > 1 and (
+        lines[-1].startswith(("(", "[", ".", "-"))  # строка в скобках
+        or STATUS_RE.fullmatch(lines[-1])  # служебная строка
+        or re.search(r"[a-zA-Z]", lines[-1])  # строка на английском
     ):
-        return lines[-2]
+        lines.pop()
 
-    return last_line
+    return lines[-1]
