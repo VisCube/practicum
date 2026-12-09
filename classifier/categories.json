@@ -19,9 +19,10 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "string", "description": "Номер квартиры" },
-        "details": { "type": "string", "description": "опишите проблему подробнее" }
+        "apartment": { "type": "string", "description": "Какой номер квартиры?" },
+        "details": { "type": "string", "description": "Опишите подробнее, что с вентиляцией" }
       },
       "required": ["apartment", "details"]
     }
@@ -30,8 +31,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
-        "entry": { "type": "integer", "description": "в каком подъезде" }
+        "entry": { "type": "integer", "description": "в каком подъезде запах?" }
       },
       "required": ["entry"]
     }
@@ -47,18 +49,21 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
-      "required": ["details"]
+      "required": ["apartment", "details"]
     }
   },
   "Водоснабжение / Непрогрев полотенцесушителя": {
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -67,8 +72,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -83,8 +89,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "water_supply": { "type": "string", "description": "проблема наблюдается с холодной или горячей водой?" }
       },
       "required": ["apartment", "water_supply"]
@@ -94,18 +101,20 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1, 7, 9],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "place": { "type": "string", "description": "Какой номер квартиры или где чувствуется запах?" }
       },
-      "required": ["apartment"]
+      "required": ["place"]
     }
   },
   "Входящая регистрация Сроки / Жалоба/заявление/обращение на качество предоставления КУ": {
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -126,8 +135,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -140,8 +150,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -150,8 +161,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -160,8 +172,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -170,8 +183,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -184,8 +198,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -194,6 +209,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -208,8 +224,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
-        "details": { "type": "string", "description": "опишите проблему подробнее" }
+        "details": { "type": "string", "description": "опишите проблему подробнее, уточните с какими воротами или какой калиткой она возникает" }
       },
       "required": ["details"]
     }
@@ -218,6 +235,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -231,8 +249,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
-        "details": { "type": "string", "description": "опишите проблему подробнее" }
+        "details": { "type": "string", "description": "опишите подробнее повреждение и место, где его заметили" }
       },
       "required": ["details"]
     }
@@ -241,6 +260,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -258,8 +278,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description":  "Какой номер квартиры?" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["apartment", "details"]
@@ -269,8 +290,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description":  "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -279,8 +301,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
-        "details": { "type": "string", "description": "опишите проблему подробнее" }
+        "details": { "type": "string", "description": "опишите подробнее, какая возникла проблема с воротами" }
       },
       "required": ["details"]
     }
@@ -289,6 +312,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -299,6 +323,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -309,6 +334,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -319,8 +345,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
-        "entry": { "type": "integer", "description": "в каком подъезде" }
+        "entry": { "type": "integer", "description": "в каком подъезде чувствуется запах?" }
       },
       "required": ["entry"]
     }
@@ -335,14 +362,7 @@
     "action": "transfer"
   },
   "Квитанции, начисления / Внесение изменений в Лицевой счет": {
-    "action": "ticket",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
-      },
-      "required": ["apartment"]
-    }
+    "action": "consult"
   },
   "Квитанции, начисления / Возврат оплаты, переплаты по капремонту": {
     "action": "consult"
@@ -354,22 +374,24 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "period": { "type": "string", "description": "За какой период?" }
       },
       "required": ["apartment", "period"]
     }
   },
   "Квитанции, начисления / Вопросы в отношении льгот и компенсаций": {
-    "action": "transfer"
+    "action": "consult"
   },
   "Квитанции, начисления / Запрос квитанции": {
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "period": { "type": "string", "description": "За какой период?" }
       },
       "required": ["apartment", "period"]
@@ -379,8 +401,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -392,44 +415,30 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [12],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
         "period": { "type": "string", "description": "За какой период?" }
       },
-      "required": ["apartment", "period"]
+      "required": ["period"]
     }
   },
   "Квитанции, начисления / Необходима выписка из лицевого счета (с обязательным уточнением периода)": {
     "action": "consult"
   },
   "Квитанции, начисления / Необходима справка об отсутствии задолженности": {
-    "action": "transfer"
+    "action": "consult"
   },
   "Квитанции, начисления / Необходима справка по оплате ТКО, субсидии": {
     "action": "consult"
   },
   "Квитанции, начисления / Передача показаний ИПУ в личном кабинете БРИС ЖКХ": {
-    "action": "ticket",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
-      },
-      "required": ["apartment"]
-    }
+    "action": "consult"
   },
   "Квитанции, начисления / Перерасчет ЖКУ/ Пени": {
     "action": "consult"
   },
   "Квитанции, начисления / Смена собственника": {
-    "action": "ticket",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
-      },
-      "required": ["apartment"]
-    }
+    "action": "consult"
   },
   "Кровля / Иное": {
     "action": "ticket",
@@ -439,8 +448,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "room": { "type": "string", "description": "В какой комнате?" }
       },
       "required": ["apartment", "room"]
@@ -453,8 +463,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -466,8 +477,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
-        "entry": { "type": "integer", "description": "Номер подъезда" },
+        "entry": { "type": "integer", "description": "Какой номер подъезда?" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["entry", "details"]
@@ -477,6 +489,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "Номер подъезда, где неисправна платформа" }
       },
@@ -487,8 +500,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -497,8 +511,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -507,8 +522,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
       },
       "required": ["apartment"]
     }
@@ -524,8 +540,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [8, 10],
       "properties": {
-        "details": { "type": "string", "description": "опишите проблему подробнее" }
+        "details": { "type": "string", "description": "опишите подробнее, где нужно восстановить отделку" }
       },
       "required": ["details"]
     }
@@ -534,8 +551,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
-        "entry": { "type": "integer", "description": "Номер подъезда" },
+        "entry": { "type": "integer", "description": "В каком подъезде нужно восстановить отделку?" },
         "floor": { "type": "integer", "description": "уточните, на каком этаже" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -546,8 +564,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
-        "entry": { "type": "integer", "description": "Номер подъезда" },
+        "entry": { "type": "integer", "description": "В каком подъезде?" },
         "floor": { "type": "integer", "description": "Уточните этаж" }
       },
       "required": ["entry", "floor"]
@@ -557,8 +576,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description":  "Какой номер квартиры?" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["apartment", "details"]
@@ -568,6 +588,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -578,6 +599,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "Номер подъезда" },
         "floor": { "type": "integer", "description": "уточните, на каком этаже" }
@@ -589,6 +611,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "в каком подъезде" }
       },
@@ -599,6 +622,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "Номер подъезда" },
         "floor": { "type": "integer", "description": "уточните, на каком этаже" },
@@ -611,6 +635,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "Номер подъезда" },
         "floor": { "type": "integer", "description": "уточните, на каком этаже" }
@@ -635,8 +660,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["apartment", "details"]
@@ -646,6 +672,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "уточните, в каком подъезде" }
       },
@@ -663,6 +690,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -673,6 +701,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -691,6 +720,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -719,6 +749,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -729,8 +760,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["apartment", "details"]
@@ -740,6 +772,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "place": { "type": "string", "description": "опишите подробнее, где есть неисправность" }
       },
@@ -756,6 +789,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "Номер подъезда" }
       },
@@ -772,6 +806,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -790,6 +825,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -804,6 +840,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -817,6 +854,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -830,6 +868,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -874,8 +913,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["apartment", "details"]
@@ -885,8 +925,9 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Номер квартиры" },
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "meter_type": { "type": "string", "description": "Уточните на какой прибор учета необходимо установить пломбу?" },
         "meter_location": { "type": "string", "description": "Где он находится? В квартире или МОП?" }
       },
@@ -999,6 +1040,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "street": { "type": "string", "description": "Название улицы" },
         "house": { "type": "string", "description": "Номер дома" },
@@ -1011,6 +1053,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [8, 10],
       "properties": {
         "parking_level": { "type": "integer", "description": "На каком уровне паркинга?" }
       },
@@ -1021,6 +1064,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "Номер подъезда, где нужна уборка" },
         "floor": { "type": "integer", "description": "Уточните этаж" }
@@ -1032,6 +1076,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -1042,6 +1087,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" },
         "entry": { "type": "integer", "description": "Номер подъезда, где нужна уборка" },
@@ -1059,6 +1105,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 8, 9, 10],
       "properties": {
         "advertising_location": { "type": "string", "description": "где размещена реклама? Лифт, информационная доска, на дверях в подъезде?" }
       },
@@ -1069,6 +1116,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "entry": { "type": "integer", "description": "Номер подъезда, где нужна уборка" },
         "floor": { "type": "integer", "description": "Уточните этаж" }
@@ -1080,6 +1128,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -1090,6 +1139,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [1, 7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
@@ -1104,6 +1154,7 @@
     "action": "ticket",
     "parameters": {
       "type": "object",
+      "object_types": [7, 9],
       "properties": {
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
