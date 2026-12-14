@@ -51,7 +51,7 @@
       "type": "object",
       "object_types": [1],
       "properties": {
-        "apartment": { "type": "integer", "description": "Какой номер квартиры?" }
+        "apartment": { "type": "integer", "description": "Какой номер квартиры?" },
         "details": { "type": "string", "description": "опишите проблему подробнее" }
       },
       "required": ["apartment", "details"]
