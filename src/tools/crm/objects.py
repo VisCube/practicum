@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+from json import dumps
 
 from src.tools.crm import raise_http_error, request_api
+from src.tools.crm.classifier import get_category_by_id
 
 
 OBJECT_TYPES = {
@@ -30,10 +32,25 @@ class CRMObject:
 
 def get_object_by_address(
     street: str, house: str, object_type: str | int,
-    *, number: str | None = None, city: str | None = None,
-) -> CRMObject | None:
-    payload = {"street": street, "house": house, "type": str(object_type)}
-    if number is not None:
+    *, number: str | None = None, city: str | None = None, classifier_id: int | None = None,
+) -> CRMObject:
+    type_id = str(object_type)
+    if classifier_id is not None:
+        category = get_category_by_id(classifier_id)
+        if category is None:
+            raise ValueError(f"Категория с classifier_id={classifier_id} не найдена")
+
+        allowed_types = [str(code) for code in (category.parameters or {}).get("object_types", [])]
+        if allowed_types and type_id not in allowed_types:
+            raise ValueError(
+                f"Тип объекта {type_id} не подходит для категории «{category.name}». "
+                f"Допустимые типы: {', '.join(allowed_types)}"
+            )
+
+    payload = {"street": street, "house": house, "type": type_id}
+    if type_id in ("1", "6", "12", "UC_FKTL62", "11"):
+        if not isinstance(number, str) or not number.strip():
+            raise ValueError(f"Для поиска объекта типа «{OBJECT_TYPES[type_id]}» нужен его номер")
         payload["number"] = number
     if city is not None:
         payload["city"] = city
@@ -42,10 +59,12 @@ def get_object_by_address(
     match response.status_code:
         case 200:
             return CRMObject(**response.json()["object"])
-        case 404:
-            return None
         case 409:
-            candidates = response.json().get("candidates")
-            return CRMObject(**candidates[0]) if candidates else None
+            result = response.json()
+            candidates = [
+                {field: candidate.get(field) for field in ("title", "type_name", "room")}
+                for candidate in (result.get("candidates") or [])
+            ]
+            raise_http_error(response, f"Найдено несколько подходящих объектов. {dumps(candidates, ensure_ascii=False)}")
         case _:
             raise_http_error(response)

@@ -23,18 +23,12 @@ HTTP_CODES = {
 }
 
 
-def raise_http_error(response: requests.Response) -> NoReturn:
+def raise_http_error(response: requests.Response, message: str | None = None) -> NoReturn:
     status = response.status_code
-    raise requests.HTTPError(
-        HTTP_CODES.get(status, f"HTTP {status}"),
-        response=response,
-    )
+    raise requests.HTTPError(message or HTTP_CODES.get(status, f"HTTP {status}"), response=response)
 
 
-def request_api(
-    method: str, route: str,
-    *, json: dict | None = None
-) -> requests.Response:
+def request_api(method: str, route: str,*, json: dict | None = None) -> requests.Response:
     return requests.request(
         method,
         TERRITORY_BASE_URL,

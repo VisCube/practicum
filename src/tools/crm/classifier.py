@@ -1,4 +1,6 @@
+from collections.abc import Collection
 from dataclasses import dataclass
+from difflib import get_close_matches
 from enum import Enum
 from json import loads
 from pathlib import Path
@@ -33,19 +35,32 @@ last_refresh: float | None = None
 
 
 def get_category(category: str) -> Category | None:
-    return refresh_categories().get(normalize(category))
+    query = normalize(category)
+    if not query:
+        return None
+
+    candidates = get_categories()
+    match = find_category_name(query, candidates, cutoff=0.83)
+    return candidates[match] if match is not None else None
 
 
-def get_categories(action: Action | None = None) -> list[Category]:
-    return [
-        category for category in refresh_categories().values()
+def get_category_by_id(classifier_id: int) -> Category | None:
+    return next(
+        (category for category in get_categories().values() if category.id == classifier_id),
+        None,
+    )
+
+
+def get_categories(action: Action | None = None) -> dict[str, Category]:
+    return {
+        name: category for name, category in refresh_categories().items()
         if category.action != Action.RESTRICTED
         and (action is None or category.action == action)
-    ]
+    }
 
 
 def get_category_names(action: Action | None = None) -> list[str]:
-    return [category.name for category in get_categories(action)]
+    return list(get_categories(action))
 
 
 def refresh_categories() -> dict[str, Category]:
@@ -71,7 +86,8 @@ def load_categories() -> dict[str, Category]:
     remote_categories: dict[str, Category] = {}
     for item in response.json()["items"]:
         name = normalize(f"{item['path_text']} / {item['name']}")
-        local = local_categories.get(name, {})
+        match = find_category_name(name, local_categories)
+        local = local_categories[match] if match is not None else {}
 
         remote_categories[name] = Category(
             id=item["id"],
@@ -83,5 +99,12 @@ def load_categories() -> dict[str, Category]:
     return remote_categories
 
 
+def find_category_name(query: str, candidates: Collection[str], *, cutoff: float | None = None) -> str | None:
+    if cutoff is None:
+        cutoff = max(0.8, (len(query) - 2) / len(query))
+    matches = get_close_matches(query, candidates, n=1, cutoff=cutoff)
+    return matches[0] if matches else None
+
+
 def normalize(name: str) -> str:
-    return normalize_unicode("NFC", " ".join(name.split()))
+    return normalize_unicode("NFC", " ".join(name.casefold().split()))

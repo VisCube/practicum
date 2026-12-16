@@ -55,7 +55,10 @@ def get_tool_schemas() -> list[FunctionTool]:
             type="function",
             function=FunctionDefinition(
                 name="get_object_by_address",
-                description="Найти объект по адресу и типу. Если объект не найден, перепроверить параметры и попробовать другой тип",
+                description=(
+                    "Найти объект по адресу и типу. При сообщении «Найдено несколько подходящих объектов» следуй правилу «Неоднозначный адрес». "
+                    "Если объект не найден, перепроверь параметры и попробуй другой тип."
+                ),
                 parameters={
                     "type": "object",
                     "properties": {
@@ -75,9 +78,16 @@ def get_tool_schemas() -> list[FunctionTool]:
                                 f"{', '.join(f'{code} — {label}' for code, label in OBJECT_TYPES.items())}"
                             )
                         },
+                        "classifier_id": {
+                            "type": "integer",
+                            "description": "ID категории из get_category"
+                        },
                         "number": {
                             "type": "string",
-                            "description": "Номер объекта. Передавать для всех типов, кроме здания"
+                            "description": (
+                                "Укажи номер квартиры, паркоместа, нежилого помещения, кладовой или комнаты. "
+                                "Для здания или паркинга целиком пропусти это поле."
+                            )
                         },
                         "city": {
                             "type": "string",
@@ -136,13 +146,13 @@ def get_tool_schemas() -> list[FunctionTool]:
             type="function",
             function=FunctionDefinition(
                 name="get_deals_by_object",
-                description="Найти актуальные заявки на жилом объекте",
+                description="Найти актуальные заявки по ID объекта",
                 parameters={
                     "type": "object",
                     "properties": {
                         "object_id": {
                             "type": "integer",
-                            "description": "ID из get_object_by_address или object_id из get_resident"
+                            "description": "ID нужного объекта, найденного через get_object_by_address"
                         }
                     },
                     "required": ["object_id"]
@@ -236,8 +246,16 @@ def get_tool_schemas() -> list[FunctionTool]:
 
 
 def handle_tool_call(tool_call: FunctionToolCall) -> str:
-    function = TOOL_HANDLERS[tool_call.function.name]
-    arguments = loads(tool_call.function.arguments)
+    name = tool_call.function.name
+    function = TOOL_HANDLERS.get(name)
+
+    if function is None:
+        return dumps({"error": f"Неизвестный инструмент {name}"}, ensure_ascii=False)
+
+    try:
+        arguments = loads(tool_call.function.arguments)
+    except (ValueError, RecursionError, TypeError):
+        return dumps({"error": f"Некорректный JSON инструмента"}, ensure_ascii=False)
 
     try:
         result = function(**arguments)

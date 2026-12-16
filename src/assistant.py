@@ -1,4 +1,4 @@
-from json import loads
+from json import dumps, loads
 
 from openai import OpenAI
 from openai.types.chat import (
@@ -12,6 +12,7 @@ from openai.types.chat import (
 from src.config import FM_API_KEY, FM_BASE_URL, LLM_MODEL, SYSTEM_PROMPT
 from src.response_filter import clean_response
 from src.tools import get_tool_schemas, handle_tool_call
+from src.tools.telephony import transfer_to_operator
 
 
 class ToolCall:
@@ -33,11 +34,23 @@ class Assistant:
         self.messages.append(UserMessage(role="user", content=user_input))
         tool_calls: list[ToolCall] = []
 
-        while True:
+        try:
+            tools = get_tool_schemas()
+        except Exception:
+            reason = "Классификатор обращений недоступен"
+            result = transfer_to_operator(reason)
+            tool_calls.append(ToolCall("transfer_to_operator", {"reason": reason}, dumps(result, ensure_ascii=False)))
+
+            answer = "Произошла ошибка. Соединяю вас с оператором."
+            self.messages.append({"role": "assistant", "content": answer})
+            return answer, tool_calls
+
+        for _ in range(5):
+            round_start = len(tool_calls)
             response = self.client.chat.completions.create(
                 model=LLM_MODEL,
                 messages=self.messages,
-                tools=get_tool_schemas(),
+                tools=tools,
                 temperature=0.2
             )
             message = response.choices[0].message
@@ -45,17 +58,21 @@ class Assistant:
 
             if not message.tool_calls:
                 return clean_response(message.content), tool_calls
-                # return message.content or "", tool_calls
 
             for tool_call in message.tool_calls:
                 if not isinstance(tool_call, FunctionToolCall):
                     continue
 
                 result = handle_tool_call(tool_call)
+                try:
+                    arguments = loads(tool_call.function.arguments)
+                except (ValueError, RecursionError, TypeError):
+                    arguments = {}
+
                 tool_calls.append(
                     ToolCall(
                         name=tool_call.function.name,
-                        arguments=loads(tool_call.function.arguments),
+                        arguments=arguments if isinstance(arguments, dict) else {},
                         result=result,
                     )
                 )
@@ -67,3 +84,19 @@ class Assistant:
                         content=result,
                     )
                 )
+
+        answer = "Не удалось завершить запрос. Могу соединить вас с оператором?"
+        for call in tool_calls[round_start:]:
+            result = loads(call.result)
+            if result is None or (isinstance(result, dict) and "error" in result):
+                continue
+            response = self.client.chat.completions.create(
+                model=LLM_MODEL,
+                messages=self.messages,
+                temperature=0.2,
+            )
+            answer = clean_response(response.choices[0].message.content) or answer
+            break
+
+        self.messages.append({"role": "assistant", "content": answer})
+        return answer, tool_calls

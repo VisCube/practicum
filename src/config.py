@@ -12,7 +12,6 @@ SYSTEM_PROMPT = (
 FM_API_KEY = environ["FM_API_KEY"]
 FM_BASE_URL = environ["FM_BASE_URL"]
 LLM_MODEL = environ["LLM_MODEL"]
-STT_MODEL = environ["STT_MODEL"]
 
 RAG_KEY_ID = environ["RAG_KEY_ID"]
 RAG_KEY_SECRET = environ["RAG_KEY_SECRET"]
